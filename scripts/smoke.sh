@@ -13,7 +13,7 @@ until_true() { # what, seconds, SQL that gives t
   fail "$1"
 }
 
-answer=$(docker compose run --rm -T generator audit)
+answer=$(docker compose run --rm --no-deps -T generator audit)
 echo "$answer"
 case "$answer" in *"dead letters {MALFORMED="*) echo "ok   broken records are among the dead letters" ;;
   *) fail "no broken record was put aside" ;; esac
@@ -39,7 +39,8 @@ until_true "no payment was decided with rules that do not exist" 1 \
 api POST /rules/new-device/versions -d '{"points":60,"parameters":{"newForSeconds":"0"},"note":"smoke test"}' > /dev/null
 version=$(psql "select max(version) from rule_version where rule_id = 'new-device'")
 api POST "/rules/new-device/versions/$version/shadow" -d "{\"revision\":$(revision)}" > /dev/null
-until_true "the candidate answers" 60 "select exists (select from decision where shadows->0->'result'->>'version' = '$version')"
+until_true "the candidate answers" 60 "select exists (select from decision, jsonb_array_elements(shadows) s
+  where s->'result'->>'ruleId' = 'new-device' and s->'result'->>'version' = '$version')"
 api GET "/rules/new-device/versions/$version/comparison" | grep -q "\"candidate\":$version" || fail "no comparison"
 api POST /rules/new-device/end-shadow -d "{\"revision\":$(revision)}" > /dev/null
 
