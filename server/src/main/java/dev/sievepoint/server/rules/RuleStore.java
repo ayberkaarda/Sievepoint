@@ -27,6 +27,12 @@ class RuleStore {
 
     private static final long PUBLISHING = 5_002;
 
+    /** How a version takes part in a revision. */
+    enum Mode {
+        LIVE,
+        SHADOW
+    }
+
     record RuleRow(String id, Kind kind, String description, Instant createdAt) {}
 
     record VersionRow(Rule rule, String note, String createdBy, Instant createdAt) {}
@@ -129,15 +135,18 @@ class RuleStore {
                 Conditions.of(rs.getString("kind"), parameters));
     }
 
-    RuleHistory history(String rule) {
+    /** When which version of a rule was live, or in shadow. */
+    RuleHistory history(String rule, Mode mode) {
         return RuleHistory.of(jdbc.sql("""
                         select created_at, action, version from (
                             select r.revision, r.created_at, r.action, m.version,
                                    lag(m.version) over (order by r.revision) as before
                               from revision r left join revision_rule m on m.revision = r.revision and m.rule_id = :rule
+                                                                                     and m.mode = :mode
                         ) changes where version is distinct from before order by revision
                         """)
                 .param("rule", rule)
+                .param("mode", mode.name())
                 .query((rs, _) -> new Change(
                         instant(rs, "created_at"),
                         Action.valueOf(rs.getString("action")),
@@ -157,13 +166,20 @@ class RuleStore {
                 .param("decline", ruleset.limits().decline())
                 .param("author", author)
                 .update();
-        for (Rule member : ruleset.rules()) {
-            jdbc.sql("insert into revision_rule (revision, rule_id, version) values (:revision, :rule, :version)")
-                    .param("revision", ruleset.revision())
-                    .param("rule", member.id())
-                    .param("version", member.version())
-                    .update();
-        }
+        ruleset.rules().forEach(member -> addMember(ruleset.revision(), Mode.LIVE, member));
+        ruleset.shadows().forEach(member -> addMember(ruleset.revision(), Mode.SHADOW, member));
+    }
+
+    private void addMember(long revision, Mode mode, Rule member) {
+        jdbc.sql("""
+                        insert into revision_rule (revision, mode, rule_id, version)
+                        values (:revision, :mode, :rule, :version)
+                        """)
+                .param("revision", revision)
+                .param("mode", mode.name())
+                .param("rule", member.id())
+                .param("version", member.version())
+                .update();
     }
 
     Optional<RevisionRow> newest() {
@@ -200,15 +216,21 @@ class RuleStore {
         return new Ruleset(
                 row.revision(),
                 new Limits(row.review(), row.decline()),
-                jdbc.sql("""
-                                select v.*, r.kind from revision_rule m
-                                  join rule_version v on v.rule_id = m.rule_id and v.version = m.version
-                                  join rule r on r.id = m.rule_id
-                                 where m.revision = :revision
-                                """)
-                        .param("revision", row.revision())
-                        .query((rs, _) -> version(rs))
-                        .list());
+                members(row.revision(), Mode.LIVE),
+                members(row.revision(), Mode.SHADOW));
+    }
+
+    private List<Rule> members(long revision, Mode mode) {
+        return jdbc.sql("""
+                        select v.*, r.kind from revision_rule m
+                          join rule_version v on v.rule_id = m.rule_id and v.version = m.version
+                          join rule r on r.id = m.rule_id
+                         where m.revision = :revision and m.mode = :mode
+                        """)
+                .param("revision", revision)
+                .param("mode", mode.name())
+                .query((rs, _) -> version(rs))
+                .list();
     }
 
     private static RevisionRow revision(ResultSet rs) throws SQLException {

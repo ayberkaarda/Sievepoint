@@ -174,6 +174,65 @@
         }
       }
     },
+    "/v1/rules/{id}/versions/{version}/shadow" : {
+      "post" : {
+        "tags" : [
+          "rule-controller"
+        ],
+        "operationId" : "shadow",
+        "parameters" : [
+          {
+            "name" : "id",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "name" : "version",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/rules/{id}/versions/{version}/activate" : {
       "post" : {
         "tags" : [
@@ -333,12 +392,130 @@
         }
       }
     },
+    "/v1/rules/{id}/end-shadow" : {
+      "post" : {
+        "tags" : [
+          "rule-controller"
+        ],
+        "operationId" : "endShadow",
+        "parameters" : [
+          {
+            "name" : "id",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/replays" : {
+      "get" : {
+        "tags" : [
+          "replay-controller"
+        ],
+        "operationId" : "list",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Replays"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [
+          "replay-controller"
+        ],
+        "operationId" : "start",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReplayRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "description" : "Accepted",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReplayRow"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/keys" : {
       "get" : {
         "tags" : [
           "key-controller"
         ],
-        "operationId" : "list",
+        "operationId" : "list_1",
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -384,6 +561,106 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CreatedKey"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/{transactionId}/undo" : {
+      "post" : {
+        "tags" : [
+          "case-controller"
+        ],
+        "operationId" : "undo",
+        "parameters" : [
+          {
+            "name" : "transactionId",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UndoRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaseView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/{transactionId}/mark" : {
+      "post" : {
+        "tags" : [
+          "case-controller"
+        ],
+        "operationId" : "mark",
+        "parameters" : [
+          {
+            "name" : "transactionId",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MarkRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaseView"
                 }
               }
             }
@@ -515,6 +792,96 @@
         }
       }
     },
+    "/v1/rules/{id}/versions/{version}/comparison" : {
+      "get" : {
+        "tags" : [
+          "comparison-controller"
+        ],
+        "operationId" : "compare",
+        "parameters" : [
+          {
+            "name" : "id",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "name" : "version",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ComparisonView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/replays/{id}" : {
+      "get" : {
+        "tags" : [
+          "replay-controller"
+        ],
+        "operationId" : "one",
+        "parameters" : [
+          {
+            "name" : "id",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReplayRow"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me" : {
       "get" : {
         "tags" : [
@@ -601,7 +968,7 @@
         "tags" : [
           "decision-controller"
         ],
-        "operationId" : "one",
+        "operationId" : "one_1",
         "parameters" : [
           {
             "name" : "transactionId",
@@ -619,6 +986,103 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DecisionView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases" : {
+      "get" : {
+        "tags" : [
+          "case-controller"
+        ],
+        "operationId" : "list_2",
+        "parameters" : [
+          {
+            "name" : "state",
+            "in" : "query",
+            "required" : false,
+            "schema" : {
+              "type" : "string",
+              "default" : "OPEN",
+              "enum" : [
+                "OPEN",
+                "MARKED",
+                "ALL"
+              ]
+            }
+          },
+          {
+            "name" : "after",
+            "in" : "query",
+            "required" : false,
+            "schema" : {
+              "type" : [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CasesView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "The request was refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/{transactionId}" : {
+      "get" : {
+        "tags" : [
+          "case-controller"
+        ],
+        "operationId" : "one_2",
+        "parameters" : [
+          {
+            "name" : "transactionId",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaseView"
                 }
               }
             }
@@ -711,7 +1175,8 @@
               "VELOCITY",
               "TRAVEL",
               "NEW_DEVICE",
-              "SPENDING"
+              "SPENDING",
+              "SHARED_DEVICE"
             ]
           },
           "parameters" : {
@@ -756,6 +1221,12 @@
             "items" : {
               "$ref" : "#/components/schemas/LiveRuleView"
             }
+          },
+          "shadows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LiveRuleView"
+            }
           }
         },
         "required" : [
@@ -763,7 +1234,8 @@
           "publishedAt",
           "review",
           "revision",
-          "rules"
+          "rules",
+          "shadows"
         ]
       },
       "CreateRuleRequest" : {
@@ -780,7 +1252,8 @@
               "VELOCITY",
               "TRAVEL",
               "NEW_DEVICE",
-              "SPENDING"
+              "SPENDING",
+              "SHARED_DEVICE"
             ]
           },
           "description" : {
@@ -847,13 +1320,21 @@
               "VELOCITY",
               "TRAVEL",
               "NEW_DEVICE",
-              "SPENDING"
+              "SPENDING",
+              "SHARED_DEVICE"
             ]
           },
           "description" : {
             "type" : "string"
           },
           "liveVersion" : {
+            "type" : [
+              "integer",
+              "null"
+            ],
+            "format" : "int32"
+          },
+          "shadowVersion" : {
             "type" : [
               "integer",
               "null"
@@ -880,6 +1361,7 @@
           "kind",
           "liveVersion",
           "rollBackTo",
+          "shadowVersion",
           "versions"
         ]
       },
@@ -914,12 +1396,19 @@
             "type" : "string",
             "enum" : [
               "DRAFT",
+              "SHADOW",
               "LIVE",
               "ROLLED_BACK",
               "RETIRED"
             ]
           },
           "periods" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PeriodView"
+            }
+          },
+          "shadowPeriods" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/PeriodView"
@@ -933,6 +1422,7 @@
           "parameters",
           "periods",
           "points",
+          "shadowPeriods",
           "status",
           "version"
         ]
@@ -972,6 +1462,227 @@
             "minimum" : 1
           }
         }
+      },
+      "ReplayRequest" : {
+        "type" : "object",
+        "properties" : {
+          "ruleId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "until" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "Comparison" : {
+        "type" : "object",
+        "properties" : {
+          "both" : {
+            "$ref" : "#/components/schemas/Counted"
+          },
+          "onlyLive" : {
+            "$ref" : "#/components/schemas/Counted"
+          },
+          "onlyCandidate" : {
+            "$ref" : "#/components/schemas/Counted"
+          },
+          "neither" : {
+            "$ref" : "#/components/schemas/Counted"
+          },
+          "outcomes" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          }
+        },
+        "required" : [
+          "both",
+          "neither",
+          "onlyCandidate",
+          "onlyLive",
+          "outcomes"
+        ]
+      },
+      "Counted" : {
+        "type" : "object",
+        "properties" : {
+          "payments" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fraud" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [
+          "fraud",
+          "payments"
+        ]
+      },
+      "ReplayReport" : {
+        "type" : "object",
+        "properties" : {
+          "payments" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "identical" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "different" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "digest" : {
+            "type" : "string"
+          },
+          "replayDigest" : {
+            "type" : "string"
+          },
+          "complete" : {
+            "type" : "boolean"
+          },
+          "comparison" : {
+            "anyOf" : [
+              {
+                "$ref" : "#/components/schemas/Comparison"
+              },
+              {
+                "type" : "null"
+              }
+            ]
+          }
+        },
+        "required" : [
+          "comparison",
+          "complete",
+          "different",
+          "digest",
+          "identical",
+          "payments",
+          "replayDigest"
+        ]
+      },
+      "ReplayRow" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "ruleId" : {
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "version" : {
+            "type" : [
+              "integer",
+              "null"
+            ],
+            "format" : "int32"
+          },
+          "from" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "format" : "date-time"
+          },
+          "until" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [
+              "QUEUED",
+              "RUNNING",
+              "DONE",
+              "FAILED"
+            ]
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "startedAt" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "format" : "date-time"
+          },
+          "finishedAt" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "format" : "date-time"
+          },
+          "attempt" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "report" : {
+            "anyOf" : [
+              {
+                "$ref" : "#/components/schemas/ReplayReport"
+              },
+              {
+                "type" : "null"
+              }
+            ]
+          },
+          "error" : {
+            "type" : [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required" : [
+          "attempt",
+          "createdAt",
+          "createdBy",
+          "error",
+          "finishedAt",
+          "from",
+          "id",
+          "payments",
+          "report",
+          "ruleId",
+          "startedAt",
+          "state",
+          "until",
+          "version"
+        ]
       },
       "CreateKey" : {
         "type" : "object",
@@ -1024,6 +1735,145 @@
           "secret"
         ]
       },
+      "UndoRequest" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 0
+          }
+        }
+      },
+      "AlertView" : {
+        "type" : "object",
+        "properties" : {
+          "ruleId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "facts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [
+          "facts",
+          "revision",
+          "ruleId",
+          "version"
+        ]
+      },
+      "CaseEvent" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string",
+            "enum" : [
+              "FRAUD",
+              "LEGITIMATE",
+              "UNDO"
+            ]
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [
+          "action",
+          "createdAt",
+          "createdBy"
+        ]
+      },
+      "CaseView" : {
+        "type" : "object",
+        "properties" : {
+          "transactionId" : {
+            "type" : "string"
+          },
+          "verdict" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "enum" : [
+              "FRAUD",
+              "LEGITIMATE"
+            ]
+          },
+          "markedBy" : {
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "markedAt" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "format" : "date-time"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "alerts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AlertView"
+            }
+          },
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CaseEvent"
+            }
+          }
+        },
+        "required" : [
+          "alerts",
+          "events",
+          "markedAt",
+          "markedBy",
+          "transactionId",
+          "verdict",
+          "version"
+        ]
+      },
+      "MarkRequest" : {
+        "type" : "object",
+        "properties" : {
+          "verdict" : {
+            "type" : "string",
+            "enum" : [
+              "FRAUD",
+              "LEGITIMATE"
+            ]
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 0
+          }
+        },
+        "required" : [
+          "verdict"
+        ]
+      },
       "RevisionView" : {
         "type" : "object",
         "properties" : {
@@ -1038,7 +1888,9 @@
               "ACTIVATE",
               "ROLL_BACK",
               "RETIRE",
-              "LIMITS"
+              "LIMITS",
+              "SHADOW",
+              "END_SHADOW"
             ]
           },
           "ruleId" : {
@@ -1110,6 +1962,187 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RuleView"
+            }
+          }
+        },
+        "required" : [
+          "items"
+        ]
+      },
+      "ComparisonView" : {
+        "type" : "object",
+        "properties" : {
+          "ruleId" : {
+            "type" : "string"
+          },
+          "candidate" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "live" : {
+            "type" : [
+              "integer",
+              "null"
+            ],
+            "format" : "int32"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "both" : {
+            "$ref" : "#/components/schemas/Count"
+          },
+          "onlyLive" : {
+            "$ref" : "#/components/schemas/Count"
+          },
+          "onlyCandidate" : {
+            "$ref" : "#/components/schemas/Count"
+          },
+          "neither" : {
+            "$ref" : "#/components/schemas/Count"
+          },
+          "transitions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Transition"
+            }
+          },
+          "examples" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExampleView"
+            }
+          }
+        },
+        "required" : [
+          "both",
+          "candidate",
+          "examples",
+          "live",
+          "neither",
+          "onlyCandidate",
+          "onlyLive",
+          "payments",
+          "ruleId",
+          "transitions"
+        ]
+      },
+      "Count" : {
+        "type" : "object",
+        "properties" : {
+          "payments" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fraud" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [
+          "fraud",
+          "payments"
+        ]
+      },
+      "ExampleView" : {
+        "type" : "object",
+        "properties" : {
+          "transactionId" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "city" : {
+            "type" : "string"
+          },
+          "onlyCandidate" : {
+            "type" : "boolean"
+          },
+          "facts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "liveScore" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "score" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "liveOutcome" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "fraud" : {
+            "type" : [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required" : [
+          "amountCents",
+          "city",
+          "facts",
+          "fraud",
+          "liveOutcome",
+          "liveScore",
+          "occurredAt",
+          "onlyCandidate",
+          "outcome",
+          "score",
+          "transactionId"
+        ]
+      },
+      "Transition" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
+          },
+          "onlyLive" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "onlyCandidate" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "both" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [
+          "both",
+          "from",
+          "onlyCandidate",
+          "onlyLive",
+          "to"
+        ]
+      },
+      "Replays" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReplayRow"
             }
           }
         },
@@ -1246,6 +2279,12 @@
             "items" : {
               "$ref" : "#/components/schemas/ResultView"
             }
+          },
+          "shadows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShadowView"
+            }
           }
         },
         "required" : [
@@ -1265,6 +2304,7 @@
           "results",
           "revision",
           "score",
+          "shadows",
           "transactionId"
         ]
       },
@@ -1319,6 +2359,113 @@
           "ruleId",
           "status",
           "version"
+        ]
+      },
+      "ShadowView" : {
+        "type" : "object",
+        "properties" : {
+          "result" : {
+            "$ref" : "#/components/schemas/ResultView"
+          },
+          "score" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "outcome" : {
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "outcome",
+          "result",
+          "score"
+        ]
+      },
+      "CaseItem" : {
+        "type" : "object",
+        "properties" : {
+          "transactionId" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "customerId" : {
+            "type" : "string"
+          },
+          "city" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "score" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "matched" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "verdict" : {
+            "type" : [
+              "string",
+              "null"
+            ],
+            "enum" : [
+              "FRAUD",
+              "LEGITIMATE"
+            ]
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [
+          "amountCents",
+          "city",
+          "customerId",
+          "matched",
+          "occurredAt",
+          "outcome",
+          "score",
+          "transactionId",
+          "verdict",
+          "version"
+        ]
+      },
+      "CasesView" : {
+        "type" : "object",
+        "properties" : {
+          "open" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CaseItem"
+            }
+          },
+          "next" : {
+            "type" : [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required" : [
+          "items",
+          "next",
+          "open"
         ]
       },
       "Problem" : {

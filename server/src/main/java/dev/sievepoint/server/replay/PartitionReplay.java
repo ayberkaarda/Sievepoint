@@ -1,0 +1,245 @@
+package dev.sievepoint.server.replay;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import dev.sievepoint.domain.Decider;
+import dev.sievepoint.domain.HeapMemory;
+import dev.sievepoint.domain.Payment;
+import dev.sievepoint.domain.Rule;
+import dev.sievepoint.domain.RuleResult;
+import dev.sievepoint.domain.Ruleset;
+import dev.sievepoint.domain.Shadow;
+import dev.sievepoint.domain.Verdict;
+import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.PaymentReader;
+import dev.sievepoint.schemas.PaymentReader.Refused;
+import dev.sievepoint.schemas.Wire;
+import dev.sievepoint.server.replay.ReplayReport.Comparison;
+import dev.sievepoint.server.replay.ReplayReport.Counted;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.LongFunction;
+import java.util.function.Predicate;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Decides about the payments of one partition again. The engine works through a partition in order and writes one
+ * decision for each new payment, so the two topics can be read side by side.
+ */
+final class PartitionReplay {
+
+    private static final int MOST_DIFFERENT = 5;
+
+    /** What is asked for. */
+    record Question(
+            @Nullable Rule candidate,
+            @Nullable Instant from,
+            @Nullable Instant until) {
+
+        boolean about(Payment payment) {
+            return (from == null || !payment.at().isBefore(from))
+                    && (until == null || payment.at().isBefore(until));
+        }
+    }
+
+    private final Question question;
+    private final LongFunction<Ruleset> rules;
+    private final Predicate<String> fraud;
+    private final PaymentReader reader;
+    private final Decider decider = new Decider(new HeapMemory());
+    private final MessageDigest made = sha256();
+    private final MessageDigest repeated = sha256();
+    private final List<String> different = new ArrayList<>();
+    private final Map<String, Long> outcomes = new TreeMap<>();
+    private long payments;
+    private long identical;
+    private Counted both = Counted.NONE;
+    private Counted onlyLive = Counted.NONE;
+    private Counted onlyCandidate = Counted.NONE;
+    private Counted neither = Counted.NONE;
+
+    /**
+     * @param rules the set of a revision
+     * @param fraud whether a payment turned out to be fraud
+     */
+    PartitionReplay(Question question, LongFunction<Ruleset> rules, Predicate<String> fraud, PaymentReader reader) {
+        this.question = question;
+        this.rules = rules;
+        this.fraud = fraud;
+        this.reader = reader;
+    }
+
+    /** The topics do not belong together, or not any more. */
+    static final class OutOfStep extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        OutOfStep(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Goes on until there are no more decisions.
+     *
+     * @param complete whether both topics are there from their beginning
+     */
+    void run(
+            Iterator<ConsumerRecord<byte[], byte[]>> transactions,
+            Iterator<Decision> decisions,
+            boolean complete,
+            Runnable progress) {
+        Decision next = null;
+        while (transactions.hasNext()) {
+            if (next == null) {
+                if (!decisions.hasNext()) {
+                    return;
+                }
+                next = decisions.next();
+            }
+            ConsumerRecord<byte[], byte[]> message = transactions.next();
+            Instant received = Instant.ofEpochMilli(message.timestamp());
+            while (!complete && next.getReceivedAt().isBefore(received)) {
+                // Its payment is not in the topic any more.
+                if (!decisions.hasNext()) {
+                    return;
+                }
+                next = decisions.next();
+            }
+            Payment payment;
+            try {
+                payment = reader.read(message.key(), message.value(), received);
+            } catch (Refused e) {
+                continue;
+            }
+            Ruleset live = rules.apply(next.getRevision());
+            if (!(decider.decide(payment, with(question.candidate(), live)) instanceof Verdict.Decided decided)) {
+                continue;
+            }
+            if (!payment.id().equals(next.getTransaction().getId())) {
+                if (complete) {
+                    throw new OutOfStep("Payment %s was not the next one that was decided. That was %s"
+                            .formatted(payment.id(), next.getTransaction().getId()));
+                }
+                // Its decision is not in the topic any more. It still belongs to the history of the customer.
+                continue;
+            }
+            if (question.about(payment)) {
+                compare(next, decided.decision(), received);
+                progress.run();
+            }
+            next = null;
+        }
+        if (next != null || decisions.hasNext()) {
+            throw new OutOfStep("There are decisions without a payment");
+        }
+    }
+
+    /** The candidate is asked in the way of a shadow, so one pass answers for both versions. */
+    private static Ruleset with(@Nullable Rule candidate, Ruleset live) {
+        if (candidate == null || live.rules().contains(candidate)) {
+            return live;
+        }
+        List<Rule> shadows = new ArrayList<>(live.shadows());
+        shadows.removeIf(rule -> rule.id().equals(candidate.id()));
+        if (shadows.size() == Ruleset.MOST_SHADOWS) {
+            shadows.removeFirst();
+        }
+        shadows.add(candidate);
+        return new Ruleset(live.revision(), live.limits(), live.rules(), shadows);
+    }
+
+    private void compare(Decision before, dev.sievepoint.domain.Decision again, Instant received) {
+        Decision now = Wire.toWire(again, received, before.getDecidedAt());
+        String was = Canonical.text(before);
+        String is = Canonical.text(now);
+        made.update(was.getBytes(UTF_8));
+        repeated.update(is.getBytes(UTF_8));
+        payments++;
+        if (was.equals(is)) {
+            identical++;
+        } else if (different.size() < MOST_DIFFERENT) {
+            different.add(again.payment().id());
+        }
+        if (question.candidate() != null) {
+            compare(again, question.candidate());
+        }
+    }
+
+    private void compare(dev.sievepoint.domain.Decision again, Rule candidate) {
+        Optional<RuleResult> live = again.results().stream()
+                .filter(result -> result.ruleId().equals(candidate.id()))
+                .findFirst();
+        // Without a shadow the candidate itself was live.
+        Shadow shadow = again.shadows().stream()
+                .filter(answer -> answer.result().ruleId().equals(candidate.id()))
+                .findFirst()
+                .orElseGet(() -> new Shadow(live.orElseThrow(), again.score(), again.outcome()));
+        boolean liveMatched = live.map(RuleResult::matched).orElse(false);
+        boolean matched = shadow.result().matched();
+        Counted one = new Counted(1, fraud.test(again.payment().id()) ? 1 : 0);
+        if (liveMatched && matched) {
+            both = both.plus(one);
+        } else if (liveMatched) {
+            onlyLive = onlyLive.plus(one);
+        } else if (matched) {
+            onlyCandidate = onlyCandidate.plus(one);
+        } else {
+            neither = neither.plus(one);
+        }
+        if (again.outcome() != shadow.outcome()) {
+            outcomes.merge(again.outcome() + ">" + shadow.outcome(), 1L, Long::sum);
+        }
+    }
+
+    /** One report about all partitions, in their order. */
+    static ReplayReport report(List<PartitionReplay> partitions, boolean complete, boolean compared) {
+        MessageDigest all = sha256();
+        MessageDigest allRepeated = sha256();
+        long payments = 0;
+        long identical = 0;
+        List<String> different = new ArrayList<>();
+        Map<String, Long> outcomes = new TreeMap<>();
+        Counted both = Counted.NONE;
+        Counted onlyLive = Counted.NONE;
+        Counted onlyCandidate = Counted.NONE;
+        Counted neither = Counted.NONE;
+        for (PartitionReplay partition : partitions) {
+            all.update(partition.made.digest());
+            allRepeated.update(partition.repeated.digest());
+            payments += partition.payments;
+            identical += partition.identical;
+            different.addAll(partition.different);
+            partition.outcomes.forEach((change, count) -> outcomes.merge(change, count, Long::sum));
+            both = both.plus(partition.both);
+            onlyLive = onlyLive.plus(partition.onlyLive);
+            onlyCandidate = onlyCandidate.plus(partition.onlyCandidate);
+            neither = neither.plus(partition.neither);
+        }
+        return new ReplayReport(
+                payments,
+                identical,
+                different.stream().limit(MOST_DIFFERENT).toList(),
+                HexFormat.of().formatHex(all.digest()),
+                HexFormat.of().formatHex(allRepeated.digest()),
+                complete,
+                compared ? new Comparison(both, onlyLive, onlyCandidate, neither, outcomes) : null);
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

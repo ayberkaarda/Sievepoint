@@ -1,6 +1,7 @@
 package dev.sievepoint.generator;
 
 import dev.sievepoint.domain.Payment;
+import dev.sievepoint.schemas.FraudLabel;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Transaction;
@@ -22,12 +23,14 @@ final class TransactionWriter implements AutoCloseable {
 
     private final SchemaRegistryClient registry;
     private final Serializer<Transaction> serializer;
+    private final Serializer<FraudLabel> labels;
     private final KafkaProducer<String, byte[]> producer;
     private final AtomicReference<Exception> failure = new AtomicReference<>();
 
     TransactionWriter(Settings settings) {
         registry = Schemas.client(settings.registry());
         serializer = Schemas.serializer(registry);
+        labels = Schemas.serializer(registry);
         producer = new KafkaProducer<>(
                 Map.of(
                         ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
@@ -46,12 +49,19 @@ final class TransactionWriter implements AutoCloseable {
         if (arrival.broken()) {
             value = Arrays.copyOf(value, value.length / 2);
         }
-        var _ = producer.send(
-                new ProducerRecord<>(Topics.TRANSACTIONS, payment.customer(), value), (metadata, problem) -> {
-                    if (problem != null) {
-                        failure.compareAndSet(null, problem);
-                    }
-                });
+        send(Topics.TRANSACTIONS, payment.customer(), value);
+        arrival.labelled()
+                .fraud()
+                .map(pattern -> new FraudLabel(payment.id(), pattern.name()))
+                .ifPresent(label -> send(Topics.LABELS, payment.id(), labels.serialize(Topics.LABELS, label)));
+    }
+
+    private void send(String topic, String key, byte[] value) {
+        var _ = producer.send(new ProducerRecord<>(topic, key, value), (_, problem) -> {
+            if (problem != null) {
+                failure.compareAndSet(null, problem);
+            }
+        });
     }
 
     /** Waits until Kafka has everything. */
@@ -67,6 +77,7 @@ final class TransactionWriter implements AutoCloseable {
     public void close() throws IOException {
         producer.close();
         serializer.close();
+        labels.close();
         registry.close();
     }
 }

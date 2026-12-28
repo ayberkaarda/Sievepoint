@@ -57,8 +57,17 @@ public sealed interface Condition {
         }
     }
 
-    /** The customer has paid before, but never with this device. */
-    record NewDevice() implements Condition {}
+    /**
+     * The customer has paid before, but not with this device.
+     *
+     * @param newFor how long a device stays new after its first payment. Whoever steals a card uses it more than once
+     */
+    record NewDevice(Duration newFor) implements Condition {
+
+        public NewDevice {
+            within("newFor in seconds", newFor.toSeconds(), 0, Grace.LONGEST_WINDOW.toSeconds());
+        }
+    }
 
     /**
      * The amount is a multiple of what the customer usually pays: the mean of the 30 days before.
@@ -70,6 +79,23 @@ public sealed interface Condition {
         public Spending {
             within("atLeastPercent", atLeastPercent, 101, 100_000);
             within("minPayments", minPayments, 1, 1_000);
+        }
+    }
+
+    /**
+     * The device paid for many customers within a short time. Asked after the decision, because the payments of other
+     * customers are elsewhere. See {@link DeviceWatch}.
+     */
+    record SharedDevice(int customers, Duration window) implements Condition {
+
+        public SharedDevice {
+            within("customers", customers, 2, 1_000);
+            within("window in seconds", window.toSeconds(), 1, Grace.LONGEST_WINDOW.toSeconds());
+        }
+
+        @Override
+        public boolean needsHistory() {
+            return false;
         }
     }
 

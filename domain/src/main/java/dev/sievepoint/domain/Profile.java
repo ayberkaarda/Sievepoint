@@ -7,7 +7,9 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
@@ -72,6 +74,11 @@ public record Profile(Instant newest, SortedMap<String, Device> devices, SortedM
         LocalDate oldest = dayOf(latest).minusDays(USUAL_DAYS + 1L);
         allDays.headMap(oldest).clear();
         return new Profile(latest, allDevices, allDays);
+    }
+
+    /** When the oldest known device was used for the first time. */
+    Optional<Instant> begin() {
+        return devices.values().stream().map(Device::first).min(Comparator.naturalOrder());
     }
 
     /** Full days only, so that the answer does not depend on the hour or on the payment itself. */

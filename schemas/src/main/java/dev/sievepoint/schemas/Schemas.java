@@ -22,7 +22,12 @@ import org.apache.kafka.common.serialization.Serializer;
 public final class Schemas {
 
     private static final Map<String, SpecificRecord> OF_TOPICS = Map.of(
-            Topics.TRANSACTIONS, new Transaction(), Topics.DECISIONS, new Decision(), Topics.RULESETS, new LiveRules());
+            Topics.TRANSACTIONS, new Transaction(),
+            Topics.DECISIONS, new Decision(),
+            Topics.RULESETS, new LiveRules(),
+            Topics.LABELS, new FraudLabel(),
+            Topics.SIGHTINGS, new DeviceSighting(),
+            Topics.ALERTS, new Alert());
 
     static {
         trustOwnClasses();

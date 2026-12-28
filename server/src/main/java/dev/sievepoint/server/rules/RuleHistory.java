@@ -17,6 +17,8 @@ final class RuleHistory {
     enum Status {
         /** It was never live. */
         DRAFT,
+        /** It is asked about every payment and decides nothing. */
+        SHADOW,
         LIVE,
         /** It was live, and somebody went back to the version before it. */
         ROLLED_BACK,

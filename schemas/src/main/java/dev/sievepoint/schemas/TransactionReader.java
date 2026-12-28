@@ -1,7 +1,5 @@
-package dev.sievepoint.engine;
+package dev.sievepoint.schemas;
 
-import dev.sievepoint.schemas.Schemas;
-import dev.sievepoint.schemas.Transaction;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException;

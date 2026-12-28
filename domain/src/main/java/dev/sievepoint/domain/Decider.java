@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Decides about payments, one after the other for each customer. The engine and the replay both use this class, so they
@@ -35,15 +36,30 @@ public final class Decider {
         List<RuleResult> results = ruleset.rules().stream()
                 .map(rule -> ask(rule, payment, profile, lateness))
                 .toList();
-        int score = Math.min(
-                Limits.HIGHEST_SCORE,
-                results.stream().mapToInt(RuleResult::added).sum());
-        Outcome outcome = ruleset.limits().outcome(score);
-        if (lateness == Lateness.TOO_LATE && outcome == Outcome.APPROVE) {
-            outcome = Outcome.REVIEW;
-        }
+        int score = score(results.stream());
+        List<Shadow> shadows = ruleset.shadows().stream()
+                .map(rule -> shadow(ask(rule, payment, profile, lateness), results, ruleset.limits(), lateness))
+                .toList();
         remember(payment, profile, lateness);
-        return new Verdict.Decided(new Decision(payment, lateness, outcome, score, ruleset.revision(), results));
+        Outcome outcome = outcome(score, ruleset.limits(), lateness);
+        return new Verdict.Decided(
+                new Decision(payment, lateness, outcome, score, ruleset.revision(), results, shadows));
+    }
+
+    private static Shadow shadow(RuleResult candidate, List<RuleResult> live, Limits limits, Lateness lateness) {
+        int score = score(Stream.concat(
+                live.stream().filter(result -> !result.ruleId().equals(candidate.ruleId())), Stream.of(candidate)));
+        return new Shadow(candidate, score, outcome(score, limits, lateness));
+    }
+
+    private static int score(Stream<RuleResult> results) {
+        return Math.min(
+                Limits.HIGHEST_SCORE, results.mapToInt(RuleResult::added).sum());
+    }
+
+    private static Outcome outcome(int score, Limits limits, Lateness lateness) {
+        Outcome outcome = limits.outcome(score);
+        return lateness == Lateness.TOO_LATE && outcome == Outcome.APPROVE ? Outcome.REVIEW : outcome;
     }
 
     private void remember(Payment payment, Optional<Profile> profile, Lateness lateness) {
@@ -85,8 +101,9 @@ public final class Decider {
                         Map.of("amountCents", text(payment.amountCents())));
             case Condition.Velocity velocity -> velocity(rule, velocity, payment);
             case Condition.Travel travel -> travel(rule, travel, payment);
-            case Condition.NewDevice _ -> device(rule, payment, profile);
+            case Condition.NewDevice device -> device(rule, device, payment, profile);
             case Condition.Spending spending -> spending(rule, spending, payment, profile);
+            case Condition.SharedDevice _ -> notApplicable(rule, "ASKED_LATER");
         };
     }
 
@@ -123,19 +140,26 @@ public final class Decider {
                         "kmh", text(kmh)));
     }
 
-    private static RuleResult device(Rule rule, Payment payment, Optional<Profile> profile) {
-        // The first payment of a customer has a new device by nature.
-        if (profile.isEmpty()) {
+    private static RuleResult device(
+            Rule rule, Condition.NewDevice device, Payment payment, Optional<Profile> profile) {
+        // The first device of a customer is new by nature.
+        Optional<Instant> begin = profile.flatMap(Profile::begin).filter(first -> first.isBefore(payment.at()));
+        if (begin.isEmpty()) {
             return notApplicable(rule, "NO_EARLIER_PAYMENT");
         }
-        Profile.Device known = profile.get().devices().get(payment.device());
-        if (known == null || known.first().isAfter(payment.at())) {
-            return result(rule, true, Map.of("device", payment.device()));
-        }
+        Profile.Device known = profile.orElseThrow().devices().get(payment.device());
+        Instant first = known == null || known.first().isAfter(payment.at()) ? payment.at() : known.first();
+        Duration age = Duration.between(first, payment.at());
         return result(
                 rule,
-                false,
-                Map.of("device", payment.device(), "firstSeen", known.first().toString()));
+                begin.get().isBefore(first) && age.compareTo(device.newFor()) <= 0,
+                Map.of(
+                        "device",
+                        payment.device(),
+                        "firstSeen",
+                        first.toString(),
+                        "knownSeconds",
+                        text(age.toSeconds())));
     }
 
     private static RuleResult spending(

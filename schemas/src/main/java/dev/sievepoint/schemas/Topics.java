@@ -17,6 +17,15 @@ public final class Topics {
 
     public static final String LIVE = "live";
 
+    /** Which payments were fraud. The engine does not read it. */
+    public static final String LABELS = "labels";
+
+    /** Decided payments with the device as the key. Only the engine writes and reads it. */
+    public static final String SIGHTINGS = "device-sightings";
+
+    /** What was found after the decision. */
+    public static final String ALERTS = "alerts";
+
     /** The consumer group of the engine, and the beginning of the names of its internal topics. */
     public static final String ENGINE_GROUP = "sievepoint-engine";
 

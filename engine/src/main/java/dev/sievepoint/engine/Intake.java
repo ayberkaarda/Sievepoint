@@ -1,12 +1,8 @@
 package dev.sievepoint.engine;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
-import dev.sievepoint.domain.InvalidPayment;
 import dev.sievepoint.domain.Payment;
-import dev.sievepoint.engine.DeadLetters.Reason;
-import dev.sievepoint.engine.TransactionReader.Malformed;
-import dev.sievepoint.schemas.Wire;
+import dev.sievepoint.schemas.PaymentReader;
+import dev.sievepoint.schemas.PaymentReader.Refused;
 import java.time.Instant;
 import org.apache.kafka.streams.processor.api.Processor;
 import org.apache.kafka.streams.processor.api.ProcessorContext;
@@ -15,10 +11,10 @@ import org.apache.kafka.streams.processor.api.Record;
 /** Makes payments out of records. What is not a payment goes to the dead letters, so it cannot stop the others. */
 final class Intake implements Processor<byte[], byte[], Object, Object> {
 
-    private final TransactionReader reader;
+    private final PaymentReader reader;
     private ProcessorContext<Object, Object> context;
 
-    Intake(TransactionReader reader) {
+    Intake(PaymentReader reader) {
         this.reader = reader;
     }
 
@@ -51,17 +47,9 @@ final class Intake implements Processor<byte[], byte[], Object, Object> {
     public void process(Record<byte[], byte[]> message) {
         Payment payment;
         try {
-            payment = Wire.fromWire(reader.read(message.value()));
-            payment.requirePast(Instant.ofEpochMilli(message.timestamp()));
-        } catch (Malformed e) {
-            DeadLetters.send(context, message, Reason.MALFORMED, e.getMessage());
-            return;
-        } catch (InvalidPayment e) {
-            DeadLetters.send(context, message, Reason.INVALID, e.getMessage());
-            return;
-        }
-        if (message.key() == null || !payment.customer().equals(new String(message.key(), UTF_8))) {
-            DeadLetters.send(context, message, Reason.WRONG_KEY, "the key of the record is not the customer");
+            payment = reader.read(message.key(), message.value(), Instant.ofEpochMilli(message.timestamp()));
+        } catch (Refused e) {
+            DeadLetters.send(context, message, e.reason().name(), e.getMessage());
             return;
         }
         context.forward(

@@ -4,6 +4,7 @@ import static dev.sievepoint.engine.Transactions.NOON;
 import static dev.sievepoint.engine.Transactions.payment;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import dev.sievepoint.domain.Condition;
 import dev.sievepoint.domain.Decider;
@@ -14,6 +15,7 @@ import dev.sievepoint.domain.Place;
 import dev.sievepoint.domain.Rule;
 import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.domain.Verdict;
+import dev.sievepoint.schemas.Alert;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.Lateness;
 import dev.sievepoint.schemas.LiveRule;
@@ -118,7 +120,7 @@ class EngineTopologyTest {
         assertThat(decision.getReceivedAt()).isEqualTo(NOON.plusSeconds(2));
         assertThat(decision.getDecidedAt()).isEqualTo(DECIDED);
         assertThat(decision.getLateness()).isEqualTo(Lateness.ON_TIME);
-        assertThat(decision.getResults()).hasSize(5).first().satisfies(result -> {
+        assertThat(decision.getResults()).hasSize(6).first().satisfies(result -> {
             assertThat(result.getRuleId()).isEqualTo("amount");
             assertThat(result.getStatus()).isEqualTo(RuleStatus.MATCHED);
             assertThat(result.getFacts()).containsEntry("amountCents", "100001");
@@ -245,9 +247,44 @@ class EngineTopologyTest {
     @Test
     void rulesThatThisVersionDoesNotKnowDoNotStopIt() {
         next(1);
-        publish(new LiveRules(2L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of()))));
+        publish(new LiveRules(2L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of())), List.of()));
         assertThat(next(2).getRevision()).isEqualTo(1);
         publish(new Ruleset(3, Limits.DEFAULT, List.of()));
         assertThat(next(3).getRevision()).isEqualTo(3);
+    }
+
+    @Test
+    void aShadowIsWrittenNextToTheDecision() {
+        publish(new Ruleset(
+                2, Limits.DEFAULT, List.of(), List.of(new Rule("amount", 9, 70, new Condition.Amount(49_99)))));
+
+        Decision decision = next(1);
+
+        assertThat(decision.getOutcome()).isEqualTo(Outcome.APPROVE);
+        assertThat(decision.getShadows()).singleElement().satisfies(shadow -> {
+            assertThat(shadow.getResult().getVersion()).isEqualTo(9);
+            assertThat(shadow.getScore()).isEqualTo(70);
+            assertThat(shadow.getOutcome()).isEqualTo(Outcome.DECLINE);
+        });
+    }
+
+    @Test
+    void aDeviceWithManyCustomersRaisesAnAlertAfterTheDecision() {
+        TestOutputTopic<String, Alert> alerts = driver.createOutputTopic(
+                Topics.ALERTS, new StringDeserializer(), Schemas.<Alert>deserializer(registry));
+        for (int number = 1; number <= 5; number++) {
+            Decision decision = next(number);
+            assertThat(decision.getResults())
+                    .filteredOn(result -> result.getRuleId().equals("shared-device"))
+                    .singleElement()
+                    .satisfies(result -> assertThat(result.getFacts()).containsEntry("whyNot", "ASKED_LATER"));
+        }
+
+        assertThat(alerts.readKeyValuesToList())
+                .extracting(
+                        alert -> alert.key,
+                        alert -> alert.value.getTransactionId(),
+                        alert -> alert.value.getResult().getFacts().get("customers"))
+                .containsExactly(tuple("CUS-4", "TXN-4", "4"), tuple("CUS-5", "TXN-5", "5"));
     }
 }

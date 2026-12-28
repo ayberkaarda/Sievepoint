@@ -133,6 +133,21 @@ services:
       start_period: 60s
       retries: 20
 
+  # The same program, only for replays, so that a long one takes nothing from the API.
+  replay:
+    image: sievepoint-server
+    restart: unless-stopped
+    environment:
+      <<: *connections
+      SPRING_PROFILES_ACTIVE: replay
+      SIEVEPOINT_DB_URL: jdbc:postgresql://postgres:5432/sievepoint
+      SIEVEPOINT_DB_PASSWORD: ${SIEVEPOINT_DB_APP_PASSWORD:-app-change-me}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck: *health
+
   # Waits until the server has published the first rules.
   engine:
     image: sievepoint-engine

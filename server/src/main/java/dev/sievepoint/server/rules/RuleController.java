@@ -18,6 +18,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -65,10 +66,15 @@ class RuleController {
             int review,
             int decline,
             @Nullable Instant publishedAt,
-            List<LiveRuleView> rules) {}
+            List<LiveRuleView> rules,
+            List<LiveRuleView> shadows) {}
 
     record PeriodView(Instant from, @Nullable Instant until) {}
 
+    /**
+     * @param periods the times in which it was live
+     * @param shadowPeriods the times in which it was in shadow
+     */
     record VersionView(
             int version,
             int points,
@@ -77,7 +83,8 @@ class RuleController {
             String createdBy,
             Instant createdAt,
             Status status,
-            List<PeriodView> periods) {}
+            List<PeriodView> periods,
+            List<PeriodView> shadowPeriods) {}
 
     /** @param rollBackTo the version that a roll back would bring back */
     record RuleView(
@@ -85,6 +92,7 @@ class RuleController {
             Kind kind,
             String description,
             @Nullable Integer liveVersion,
+            @Nullable Integer shadowVersion,
             @Nullable Integer rollBackTo,
             List<VersionView> versions) {}
 
@@ -117,14 +125,19 @@ class RuleController {
                 live.revision().review(),
                 live.revision().decline(),
                 live.revision().publishedAt(),
-                live.ruleset().rules().stream()
-                        .map(rule -> new LiveRuleView(
-                                rule.id(),
-                                rule.version(),
-                                rule.points(),
-                                Conditions.kind(rule.condition()),
-                                Conditions.parameters(rule.condition())))
-                        .toList());
+                view(live.ruleset().rules()),
+                view(live.ruleset().shadows()));
+    }
+
+    private static List<LiveRuleView> view(List<Rule> rules) {
+        return rules.stream()
+                .map(rule -> new LiveRuleView(
+                        rule.id(),
+                        rule.version(),
+                        rule.points(),
+                        Conditions.kind(rule.condition()),
+                        Conditions.parameters(rule.condition())))
+                .toList();
     }
 
     /** Other scores for review and decline. */
@@ -200,6 +213,26 @@ class RuleController {
         return rule(id);
     }
 
+    /** Asks a version about every payment without letting it decide. */
+    @PostMapping("/rules/{id}/versions/{version}/shadow")
+    RuleView shadow(
+            @AuthenticationPrincipal Caller caller,
+            @PathVariable String id,
+            @PathVariable int version,
+            @Valid @RequestBody ChangeRequest request) {
+        service.shadow(id, version, request.revision(), caller.name());
+        return rule(id);
+    }
+
+    @PostMapping("/rules/{id}/end-shadow")
+    RuleView endShadow(
+            @AuthenticationPrincipal Caller caller,
+            @PathVariable String id,
+            @Valid @RequestBody ChangeRequest request) {
+        service.endShadow(id, request.revision(), caller.name());
+        return rule(id);
+    }
+
     /** Goes back to the version that was live before. */
     @PostMapping("/rules/{id}/roll-back")
     RuleView rollBack(
@@ -221,18 +254,23 @@ class RuleController {
     }
 
     private static RuleView view(Described described) {
-        RuleHistory history = described.history();
         return new RuleView(
                 described.rule().id(),
                 described.rule().kind(),
                 described.rule().description(),
-                history.live().isPresent() ? history.live().getAsInt() : null,
-                history.before().isPresent() ? history.before().getAsInt() : null,
-                described.versions().stream().map(row -> view(row, history)).toList());
+                orNull(described.history().live()),
+                orNull(described.shadows().live()),
+                orNull(described.history().before()),
+                described.versions().stream().map(row -> view(row, described)).toList());
     }
 
-    private static VersionView view(VersionRow row, RuleHistory history) {
+    private static @Nullable Integer orNull(OptionalInt value) {
+        return value.isPresent() ? value.getAsInt() : null;
+    }
+
+    private static VersionView view(VersionRow row, Described described) {
         Rule rule = row.rule();
+        boolean inShadow = described.shadows().live().equals(OptionalInt.of(rule.version()));
         return new VersionView(
                 rule.version(),
                 rule.points(),
@@ -240,9 +278,14 @@ class RuleController {
                 row.note(),
                 row.createdBy(),
                 row.createdAt(),
-                history.status(rule.version()),
-                history.periods(rule.version()).stream()
-                        .map(period -> new PeriodView(period.from(), period.until()))
-                        .toList());
+                inShadow ? Status.SHADOW : described.history().status(rule.version()),
+                view(described.history(), rule.version()),
+                view(described.shadows(), rule.version()));
+    }
+
+    private static List<PeriodView> view(RuleHistory history, int version) {
+        return history.periods(version).stream()
+                .map(period -> new PeriodView(period.from(), period.until()))
+                .toList();
     }
 }

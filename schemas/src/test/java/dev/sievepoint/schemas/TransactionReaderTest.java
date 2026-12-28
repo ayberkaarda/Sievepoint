@@ -1,13 +1,9 @@
-package dev.sievepoint.engine;
+package dev.sievepoint.schemas;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.sievepoint.engine.TransactionReader.Malformed;
-import dev.sievepoint.schemas.Schemas;
-import dev.sievepoint.schemas.Topics;
-import dev.sievepoint.schemas.Transaction;
-import dev.sievepoint.schemas.Wire;
+import dev.sievepoint.schemas.TransactionReader.Malformed;
 import io.confluent.kafka.schemaregistry.ParsedSchema;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
@@ -16,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,7 +29,19 @@ class TransactionReaderTest {
 
     private final MockSchemaRegistryClient registry = new MockSchemaRegistryClient();
     private final TransactionReader reader = new TransactionReader(registry);
-    private final Transaction transaction = Wire.toWire(Transactions.payment("TXN-1", "CUS-1", 640_00));
+    private final Transaction transaction = new Transaction(
+            "TXN-1",
+            "CUS-1",
+            "CRD-1",
+            640_00L,
+            "EUR",
+            Instant.parse("2026-03-01T12:00:00Z"),
+            "Berlin",
+            "DE",
+            52.52,
+            13.405,
+            "DEV-1",
+            "MER-1");
     private byte[] written;
 
     @BeforeEach

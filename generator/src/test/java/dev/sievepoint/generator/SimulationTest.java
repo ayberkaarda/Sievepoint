@@ -37,7 +37,7 @@ class SimulationTest {
         assertThat(days(7, 3, true).toString().hashCode()).isEqualTo(PINNED);
     }
 
-    private static final int PINNED = 428716809;
+    private static final int PINNED = -1570975931;
 
     @Test
     void hasEveryPatternAndMostlyHonestPayments() {

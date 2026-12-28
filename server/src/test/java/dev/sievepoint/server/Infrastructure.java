@@ -66,7 +66,10 @@ public class Infrastructure {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", kafka()));
                 SchemaRegistryClient registry = Schemas.client(registry())) {
             admin.createTopics(List.of(
-                            new NewTopic(Topics.DECISIONS, 3, (short) 1), new NewTopic(Topics.RULESETS, 1, (short) 1)))
+                            new NewTopic(Topics.DECISIONS, 3, (short) 1),
+                            new NewTopic(Topics.LABELS, 1, (short) 1),
+                            new NewTopic(Topics.ALERTS, 1, (short) 1),
+                            new NewTopic(Topics.RULESETS, 1, (short) 1)))
                     .all()
                     .get();
             Schemas.register(registry);
