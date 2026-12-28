@@ -1,0 +1,10 @@
+# None of these scripts is needed: the packages bring their programs with them.
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false
+# It only compares versions of TypeScript, and the types that it writes are the same with this one.
+peerDependencyRules:
+  allowedVersions:
+    'openapi-typescript>typescript': '6'

@@ -1,0 +1,165 @@
+<main id="main" class="page" tabindex="-1">
+  @if (form()) {
+    <h1 class="lead">Decide again about the past.</h1>
+    <p class="intro">
+      A replay reads the payments once more, with the history that each customer had. It changes nothing and
+      does not disturb the engine.
+    </p>
+    @if (rules.value(); as rules) {
+      <sp-replay-form
+        [rules]="rules"
+        [cancellable]="(list.value()?.length ?? 0) > 0"
+        (started)="started($event)"
+        (cancelled)="cancelled()"
+      />
+    } @else {
+      <sp-loading what="The rules" [part]="true" [trouble]="rules.trouble()" (again)="rules.refresh()" />
+    }
+  } @else if (missing()) {
+    <h1 class="lead">There is no such replay.</h1>
+    <p class="next"><a spButton="secondary" routerLink="/replays">Look at the newest one</a></p>
+  } @else if (one.value(); as row) {
+    <h1 class="lead" aria-live="polite">{{ headline(row) }}</h1>
+    <p class="intro">{{ about(row) }}</p>
+    @switch (verdict()) {
+      @case ('waiting') {
+        <p class="more">Another one is running, or the process for replays is just starting.</p>
+      }
+      @case ('running') {
+        <ol class="reasons">
+          <li class="total">
+            <span class="points">{{ count(row.payments) }}</span>
+            <p class="say">payments so far.</p>
+            <div class="rest">
+              <p class="source">
+                {{ row.attempt > 1 ? 'This is attempt ' + row.attempt + ' of 3. ' : '' }}Nobody knows how many
+                there are before the end.
+              </p>
+            </div>
+          </li>
+        </ol>
+      }
+      @case ('failed') {
+        <sp-note kind="bad" class="in-page" [head]="'It stopped after ' + many(row.payments, 'payment')">{{
+          row.error ?? 'The reason is in the log of the server.'
+        }}</sp-note>
+      }
+      @case ('nothing') {
+        <p class="more">Choose other days, or leave them empty.</p>
+      }
+      @default {
+        @if (row.report; as report) {
+          @if (verdict() === 'different') {
+            <sp-note kind="bad" class="in-page" head="This should not happen"
+              >The same payments with the same rules have to give the same decisions. Look at the payments
+              below first.</sp-note
+            >
+          }
+          @if (!report.complete) {
+            <sp-note kind="bad" class="in-page" head="The report is not complete"
+              >The oldest payments are not in the topic any more, so some customers had less history here than
+              in the engine. Differences can come from that.</sp-note
+            >
+          }
+          @if (compared(); as compared) {
+            <sp-comparison [compared]="compared" [kind]="kind()" />
+            <h2 class="title">
+              {{ verdict() === 'same' ? 'And with the rules as they were?' : 'What is different?' }}
+            </h2>
+          }
+          <ol class="reasons">
+            <li>
+              <span class="points">{{ count(report.payments) }}</span>
+              <div>
+                <p class="say">
+                  {{ report.payments === 1 ? 'payment was' : 'payments were' }} decided again.
+                </p>
+                <p class="source">Each with the revision of the rules that its decision names.</p>
+              </div>
+            </li>
+            <li>
+              <span class="points">{{ count(report.identical) }}</span>
+              <div>
+                <p class="say">came out the same.</p>
+                <p class="source">With the same outcome, score, rules and values.</p>
+              </div>
+            </li>
+            <li class="total">
+              <span class="points">{{ count(report.payments - report.identical) }}</span>
+              <p class="say">came out different.</p>
+              <div class="rest">
+                @if (report.different.length > 0) {
+                  <p class="source">
+                    The first ones:
+                    @for (id of report.different; track id; let last = $last) {
+                      <a [routerLink]="['/payments', id]">{{ id }}</a>{{ last ? '.' : ', ' }}
+                    }
+                  </p>
+                }
+                <dl class="digests">
+                  <dt>Digest of all decisions</dt>
+                  <dd>{{ report.digest }}</dd>
+                  <dt>
+                    {{
+                      report.digest === report.replayDigest
+                        ? 'The replay gave the same digest'
+                        : 'Digest of the replay'
+                    }}
+                  </dt>
+                  @if (report.digest !== report.replayDigest) {
+                    <dd>{{ report.replayDigest }}</dd>
+                  }
+                </dl>
+              </div>
+            </li>
+          </ol>
+        }
+      }
+    }
+  } @else {
+    <sp-loading
+      [what]="id() === '' ? 'The replays' : 'The replay'"
+      [trouble]="one.trouble() ?? (id() === '' ? list.trouble() : undefined)"
+      (again)="id() === '' ? list.refresh() : one.refresh()"
+    />
+  }
+</main>
+
+<section class="panel" aria-label="Replays">
+  <div class="panel-head">
+    <h2>Replays</h2>
+    <sp-freshness [trouble]="list.trouble()" />
+  </div>
+  @if (list.value(); as rows) {
+    @if (rows.length > 0 && !form()) {
+      <p class="new"><a spButton="calm" routerLink="/replays/new">Start a replay</a></p>
+    }
+    <ol class="rows">
+      @for (row of rows; track row.id) {
+        <li>
+          <a
+            class="row"
+            [routerLink]="['/replays', row.id]"
+            [class.on]="row.id === one.value()?.id"
+            [attr.aria-current]="row.id === one.value()?.id ? 'true' : null"
+          >
+            <span class="first"
+              ><span>{{ asked(row) }}</span></span
+            >
+            <span class="second"
+              ><span class="place"
+                >{{ moment(row.createdAt)
+                }}{{ row.payments > 0 ? ', ' + many(row.payments, 'payment') : '' }}</span
+              >
+              <span class="outcome">{{ short(row) }}</span></span
+            >
+          </a>
+        </li>
+      }
+    </ol>
+    @if (rows.length === 0) {
+      <p class="nothing">Nobody has started one yet.</p>
+    }
+  }
+  <sp-who />
+</section>

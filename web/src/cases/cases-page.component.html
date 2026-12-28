@@ -1,0 +1,133 @@
+<section class="bar" aria-label="Open cases">
+  <span>
+    <strong [attr.role]="listOpen() ? 'heading' : null" [attr.aria-level]="listOpen() ? 1 : null">{{
+      title()
+    }}</strong>
+    <sp-freshness [trouble]="list.trouble()" />
+  </span>
+  @if (selected() !== undefined) {
+    <button spButton="calm" class="toggle" type="button" [attr.aria-expanded]="listOpen()" (click)="toggle()">
+      {{ listOpen() ? 'Back to case' : 'All cases' }}
+    </button>
+  }
+</section>
+
+<main id="main" class="page" tabindex="-1" [class.behind]="listOpen()">
+  @if (allMarked() && selected() === undefined) {
+    <h1 class="lead">Every case has a mark.</h1>
+    <p class="more">New cases appear here on their own. Open any case on the list to read it again.</p>
+    <p class="next">
+      <a spButton="secondary" routerLink="/cases" [queryParams]="{ show: 'marked' }">Show the marked ones</a>
+    </p>
+  } @else if (selected() === undefined) {
+    @if (list.trouble() && !list.loaded()) {
+      <sp-loading what="The cases" [trouble]="list.trouble()" (again)="list.load()" />
+    } @else if (!list.loaded()) {
+      <sp-loading what="The cases" />
+    } @else if (list.show() === 'MARKED' && list.any()) {
+      <h1 class="lead">No case has a mark yet.</h1>
+      <p class="more">Open one, read why it is there, and say what it was.</p>
+      <p class="next"><a spButton="secondary" routerLink="/cases">Show the open ones</a></p>
+    } @else if (list.any()) {
+      <h1 class="lead">Every case has a mark.</h1>
+      <p class="more">New cases appear here on their own.</p>
+      <p class="next">
+        <a spButton="secondary" routerLink="/cases" [queryParams]="{ show: 'marked' }"
+          >Show the marked ones</a
+        >
+      </p>
+    } @else {
+      <h1 class="lead">No cases yet.</h1>
+      <p class="more">
+        A payment becomes a case when it was not approved, when its score is 25 or more, or when something was
+        found after the decision. The newest case will be on top.
+      </p>
+      <p class="next"><a spButton="secondary" routerLink="/rules">Look at the rules</a></p>
+    }
+  } @else if (missing()) {
+    <h1 class="lead">There is no case about this payment.</h1>
+    <p class="more">{{ id() }} was approved with a low score, or it does not exist.</p>
+    <p class="next">
+      <a spButton="secondary" [routerLink]="['/payments', id()]">Look for the payment</a>
+    </p>
+  } @else {
+    @if (head(); as head) {
+      <h1 class="lead" aria-live="polite">{{ head }}</h1>
+    }
+    @if (explained.value(); as it) {
+      <p class="ids">
+        <span>{{ it.decision.transactionId }}</span>, customer <span>{{ it.decision.customerId }}</span><span
+          class="wide"
+          >, card {{ it.decision.cardId }}</span
+        >
+      </p>
+      @if (case.value(); as one) {
+        <sp-reasons [decision]="it.decision" [limits]="it.limits" [rules]="it.rules" [alerts]="one.alerts" />
+        <sp-case-actions [case]="one" (changed)="changed($event)" (nextCase)="next()" />
+        <sp-circumstances [decision]="it.decision" />
+      } @else {
+        <sp-loading what="The case" [part]="head() !== undefined" [trouble]="trouble()" (again)="again()" />
+      }
+    } @else {
+      <sp-loading what="The case" [part]="head() !== undefined" [trouble]="trouble()" (again)="again()" />
+    }
+  }
+</main>
+
+<section
+  class="panel"
+  aria-label="List of cases"
+  [attr.role]="listOpen() ? 'main' : null"
+  [class.behind]="!listOpen() && selected() !== undefined"
+>
+  <div class="panel-head">
+    <h2>{{ title() }}</h2>
+    <sp-freshness [trouble]="list.trouble()" />
+  </div>
+  <div class="filters">
+    <nav aria-label="Which cases">
+      @for (one of filters; track one.show) {
+        <a
+          routerLink="/cases"
+          [queryParams]="{ show: one.query }"
+          [class.here]="one === filter()"
+          [attr.aria-current]="one === filter() ? 'true' : null"
+          >{{ one.name }}</a
+        >
+      }
+    </nav>
+    <span class="fresh" role="status">
+      @if (list.fresh() > 0) {
+        <button class="link" type="button" (click)="list.load()">Show {{ list.fresh() }} new</button>
+      }
+    </span>
+  </div>
+  @if (list.loaded()) {
+    @if (list.page().length === 0) {
+      <p class="nothing">
+        {{ list.show() === 'MARKED' ? 'Nobody has marked a case.' : 'Nothing is waiting for a person.' }}
+      </p>
+    } @else {
+      <sp-case-rows [items]="list.page()" [selected]="selected()" (picked)="picked()" />
+      @if (!list.first() || !list.last()) {
+        <div class="pager">
+          <button spButton="calm" type="button" [disabled]="list.first()" (click)="list.newer()">
+            Newer
+          </button>
+          <span role="status">{{ range() }}</span>
+          <button
+            spButton="calm"
+            type="button"
+            [disabled]="list.last() || list.turning()"
+            (click)="list.older()"
+          >
+            Older
+          </button>
+        </div>
+      }
+    }
+  } @else if (list.trouble(); as trouble) {
+    <sp-note kind="bad" head="The cases could not be loaded">{{ trouble.message }}</sp-note>
+  }
+  <sp-who />
+</section>
