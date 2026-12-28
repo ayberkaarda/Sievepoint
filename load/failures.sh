@@ -12,7 +12,7 @@ SUMMARY=$(mktemp)
 trap 'rm -f "$SUMMARY"; compose down -v >/dev/null 2>&1' EXIT
 compose up -d --build --wait --scale engine=2 server engine
 compose build generator
-compose run --rm -T -e RATES="${RATE:-500}" -e DURATION="${DURATION:-PT70S}" -e CUSTOMERS=20000 -e HISTORY=PT48H \
+compose run --rm --no-deps -T -e RATES="${RATE:-500}" -e DURATION="${DURATION:-PT70S}" -e CUSTOMERS=20000 -e HISTORY=PT48H \
   generator load >load/failures.csv 2>"$SUMMARY" &
 load=$!
 # The first line of the table is written when the past is done and the warm-up is over.
@@ -35,7 +35,7 @@ hit 40 kafka 1
 hit 55 postgres 2
 wait "$load" || { cat "$SUMMARY" >&2; echo "FAIL not every payment got an answer" >&2; exit 1; }
 grep "^[0-9]* p" "$SUMMARY"
-answer=$(compose run --rm -T generator audit) || { echo "$answer"; echo "FAIL payments and decisions differ" >&2; exit 1; }
+answer=$(compose run --rm --no-deps -T generator audit) || { echo "$answer"; echo "FAIL payments and decisions differ" >&2; exit 1; }
 echo "$answer"
 decided=$(echo "$answer" | sed -n 's/^payments \([0-9]*\).*/\1/p')
 for _ in $(seq 60); do

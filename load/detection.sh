@@ -9,8 +9,8 @@ compose() { docker compose --progress quiet -f docker-compose.yml -f load/compos
 sql() { compose exec -T postgres psql -U postgres -d sievepoint -qAtc "$1"; }
 trap 'compose down -v >/dev/null 2>&1' EXIT
 compose up -d --build --wait server engine
-compose run --build --rm -T generator
-answer=$(compose run --rm -T generator audit)
+compose run --build --rm --no-deps -T generator
+answer=$(compose run --rm --no-deps -T generator audit)
 echo "$answer"
 decided=$(echo "$answer" | sed -n 's/^payments \([0-9]*\).*/\1/p')
 for _ in $(seq 120); do [ "$(sql 'select count(*) from decision')" = "$decided" ] && break; sleep 1; done
