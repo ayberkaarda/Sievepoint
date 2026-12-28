@@ -163,7 +163,8 @@
             "lastNotNull"
           ]
         },
-        "colorMode": "value"
+        "colorMode": "none",
+        "graphMode": "none"
       },
       "targets": [
         {
@@ -207,7 +208,8 @@
             "lastNotNull"
           ]
         },
-        "colorMode": "value"
+        "colorMode": "none",
+        "graphMode": "none"
       },
       "targets": [
         {
