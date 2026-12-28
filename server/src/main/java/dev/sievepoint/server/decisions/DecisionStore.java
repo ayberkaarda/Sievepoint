@@ -1,19 +1,21 @@
 package dev.sievepoint.server.decisions;
 
+import static java.util.Map.entry;
+
 import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.RuleResult;
 import dev.sievepoint.schemas.Transaction;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
-import org.springframework.jdbc.core.BatchPreparedStatementSetter;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -24,6 +26,9 @@ class DecisionStore {
 
     /** What a rule said about the payment. */
     record ResultView(String ruleId, int version, int points, String status, Map<String, String> facts) {}
+
+    /** What a candidate would have done in place of the live version of its rule. */
+    record ShadowView(ResultView result, int score, String outcome) {}
 
     record DecisionView(
             String transactionId,
@@ -42,74 +47,85 @@ class DecisionStore {
             String outcome,
             int score,
             long revision,
-            List<ResultView> results) {}
+            List<ResultView> results,
+            List<ShadowView> shadows) {}
 
     /** Where a page ends. */
     record Position(Instant at, String transactionId) {}
 
-    private final JdbcTemplate batches;
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
-    DecisionStore(JdbcTemplate batches, JdbcClient jdbc, JsonMapper json) {
-        this.batches = batches;
+    DecisionStore(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
         this.json = json;
     }
 
-    /** Stores what is not there yet. Kafka may deliver a batch again, and the first decision about a payment stays. */
-    void add(List<Decision> decisions) {
-        batches.batchUpdate("""
-                insert into decision (transaction_id, customer_id, card_id, amount_cents, currency, occurred_at, city,
-                                      country, latitude, longitude, device_id, merchant_id, received_at, decided_at,
-                                      lateness, outcome, score, revision, results)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
-                on conflict (transaction_id) do nothing
-                """, new BatchPreparedStatementSetter() {
-            @Override
-            public int getBatchSize() {
-                return decisions.size();
-            }
-
-            @Override
-            public void setValues(PreparedStatement row, int number) throws SQLException {
-                fill(row, decisions.get(number));
-            }
-        });
+    /**
+     * Stores what is not there yet. Kafka may deliver a batch again, and the first decision about a payment stays.
+     *
+     * @return the ones that are new
+     */
+    List<Decision> add(List<Decision> decisions) {
+        Set<String> added = new HashSet<>(jdbc.sql("""
+                        insert into decision
+                        select * from jsonb_populate_recordset(null::decision, :rows::jsonb)
+                        on conflict (transaction_id) do nothing returning transaction_id
+                        """)
+                .param(
+                        "rows",
+                        json.writeValueAsString(
+                                decisions.stream().map(DecisionStore::row).toList()))
+                .query(String.class)
+                .list());
+        return decisions.stream()
+                // If the batch itself has a payment twice, only the first one was stored.
+                .filter(decision -> added.remove(decision.getTransaction().getId()))
+                .toList();
     }
 
-    private void fill(PreparedStatement row, Decision decision) throws SQLException {
+    /** The names are the columns. */
+    private static Map<String, Object> row(Decision decision) {
         Transaction payment = decision.getTransaction();
-        row.setString(1, payment.getId());
-        row.setString(2, payment.getCustomerId());
-        row.setString(3, payment.getCardId());
-        row.setLong(4, payment.getAmountCents());
-        row.setString(5, payment.getCurrency());
-        row.setObject(6, utc(payment.getOccurredAt()));
-        row.setString(7, payment.getCity());
-        row.setString(8, payment.getCountry());
-        row.setDouble(9, payment.getLatitude());
-        row.setDouble(10, payment.getLongitude());
-        row.setString(11, payment.getDeviceId());
-        row.setString(12, payment.getMerchantId());
-        row.setObject(13, utc(decision.getReceivedAt()));
-        row.setObject(14, utc(decision.getDecidedAt()));
-        row.setString(15, decision.getLateness().name());
-        row.setString(16, decision.getOutcome().name());
-        row.setInt(17, decision.getScore());
-        row.setLong(18, decision.getRevision());
-        row.setString(19, results(decision));
+        return Map.ofEntries(
+                entry("transaction_id", payment.getId()),
+                entry("customer_id", payment.getCustomerId()),
+                entry("card_id", payment.getCardId()),
+                entry("amount_cents", payment.getAmountCents()),
+                entry("currency", payment.getCurrency()),
+                entry("occurred_at", payment.getOccurredAt().toString()),
+                entry("city", payment.getCity()),
+                entry("country", payment.getCountry()),
+                entry("latitude", payment.getLatitude()),
+                entry("longitude", payment.getLongitude()),
+                entry("device_id", payment.getDeviceId()),
+                entry("merchant_id", payment.getMerchantId()),
+                entry("received_at", decision.getReceivedAt().toString()),
+                entry("decided_at", decision.getDecidedAt().toString()),
+                entry("lateness", decision.getLateness().name()),
+                entry("outcome", decision.getOutcome().name()),
+                entry("score", decision.getScore()),
+                entry("revision", decision.getRevision()),
+                entry(
+                        "results",
+                        decision.getResults().stream().map(DecisionStore::view).toList()),
+                entry(
+                        "shadows",
+                        decision.getShadows().stream()
+                                .map(shadow -> new ShadowView(
+                                        view(shadow.getResult()),
+                                        shadow.getScore(),
+                                        shadow.getOutcome().name()))
+                                .toList()));
     }
 
-    private String results(Decision decision) {
-        return json.writeValueAsString(decision.getResults().stream()
-                .map(result -> new ResultView(
-                        result.getRuleId(),
-                        result.getVersion(),
-                        result.getPoints(),
-                        result.getStatus().name(),
-                        result.getFacts()))
-                .toList());
+    private static ResultView view(RuleResult result) {
+        return new ResultView(
+                result.getRuleId(),
+                result.getVersion(),
+                result.getPoints(),
+                result.getStatus().name(),
+                result.getFacts());
     }
 
     private static OffsetDateTime utc(Instant instant) {
@@ -157,7 +173,8 @@ class DecisionStore {
                 rs.getString("outcome"),
                 rs.getInt("score"),
                 rs.getLong("revision"),
-                json.readValue(rs.getString("results"), new TypeReference<>() {}));
+                json.readValue(rs.getString("results"), new TypeReference<>() {}),
+                json.readValue(rs.getString("shadows"), new TypeReference<>() {}));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

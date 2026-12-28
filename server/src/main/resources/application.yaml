@@ -45,7 +45,6 @@ spring:
     listener:
       type: batch
       ack-mode: batch
-      concurrency: ${SIEVEPOINT_DECISION_THREADS:3}
   jackson:
     deserialization:
       fail-on-unknown-properties: true
@@ -62,6 +61,8 @@ spring:
 
 sievepoint:
   registry: ${SIEVEPOINT_REGISTRY:http://localhost:8081}
+  decisions:
+    threads: ${SIEVEPOINT_DECISION_THREADS:3}
   rules:
     publish: 500ms
     # Says the newest set again, in case the topic was lost or an old message arrived late.
