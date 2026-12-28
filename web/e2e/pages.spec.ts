@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, complaints, expectSound, KEY, open, withKey } from './console';
+import { call, complaints, expectSound, KEY, open, send, withKey } from './console';
 
 test('somebody signs in with a key and out again', async ({ page }) => {
   const field = page.getByLabel('API key');
@@ -9,20 +9,20 @@ test('somebody signs in with a key and out again', async ({ page }) => {
   await expectSound(page);
 
   await field.fill('not-a-key');
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('This key does not work.')).toBeVisible();
   await expect(field).toBeFocused();
   await expectSound(page);
 
-  await field.fill(KEY);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await send(field, KEY);
   await expect(page).toHaveURL('/rules/spending?compare=2');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Version');
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL('/sign-in');
-  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))).not.toContain(KEY);
+  const left = await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
+  expect(left.includes(KEY), 'the key is still there').toBe(false);
   await page.goto('/');
   await expect(field).toBeVisible();
 });
@@ -115,7 +115,10 @@ test('a comparison says what would change and who was right', async ({ page, isM
 
 test('the ID of a payment may look like the name of a file', async ({ page, request }) => {
   const id = 'TXN-ABCDEFGH.js';
-  const answer = await request.get(`/v1/decisions/${id}`, { headers: { Authorization: `Bearer ${KEY}` } });
+  const answer = await request.get(`/v1/decisions/${id}`, {
+    headers: { Authorization: `Bearer ${KEY}` },
+    maxRedirects: 0,
+  });
   expect(answer.status()).toBe(404);
   expect(answer.headers()['content-type']).toContain('json');
   await open(page, `/payments/${id}`);

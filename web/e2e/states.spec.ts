@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { CasesView, DecisionView, RuleView, RulesetView } from '../src/api/types';
-import { expectSound, KEY, open, patch } from './console';
+import { expectSound, open, patch, signIn } from './console';
 
 const EMPTY: CasesView = { open: 0, items: [], next: null };
 
@@ -25,9 +25,7 @@ test('when all have a mark the page says so', async ({ page }) => {
 test('what cannot be loaded can be tried again', async ({ page }) => {
   let works = false;
   await page.route('**/v1/rules', (route) => (works ? route.fallback() : route.abort()));
-  await page.addInitScript((key) => {
-    sessionStorage.setItem('sievepoint.key', key);
-  }, KEY);
+  await signIn(page);
   await page.goto('/rules');
   await expect(page.getByRole('heading', { name: 'The rules could not be loaded.' })).toBeVisible();
   await expectSound(page);
@@ -120,9 +118,7 @@ test('a confirmation waits for the numbers of the shadow run', async ({ page }) 
     await held;
     await route.continue();
   });
-  await page.addInitScript((key) => {
-    sessionStorage.setItem('sievepoint.key', key);
-  }, KEY);
+  await signIn(page);
   await page.goto('/rules/spending');
   await page.getByRole('button', { name: 'Activate v2' }).click();
   const dialog = page.getByRole('alertdialog');

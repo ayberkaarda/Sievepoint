@@ -108,6 +108,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
+          # Steps and pictures. There is no trace in it, because that would contain the key.
           name: playwright-report
           path: web/playwright-report
       - name: Logs
