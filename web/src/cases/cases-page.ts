@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  DestroyRef,
   DOCUMENT,
   effect,
   inject,
@@ -46,6 +47,7 @@ export class CasesPage {
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
+  private readonly life = inject(DestroyRef);
   protected readonly list = inject(CaseList);
 
   /** From the address. The number is empty if it only says /cases. */
@@ -116,6 +118,8 @@ export class CasesPage {
 
   protected async next(): Promise<void> {
     const next = await this.list.nextOpen(this.id());
+    // Whoever has gone somewhere else in the meantime stays there.
+    if (this.life.destroyed) return;
     if (next === undefined) this.allMarked.set(true);
     // Among the marked ones there is no next one, so the list shows the open ones again.
     const show = this.list.show() === 'OPEN' ? null : this.show();
