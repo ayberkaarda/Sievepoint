@@ -25,7 +25,10 @@ import { Parts } from '../ui/parts';
       }
       <li class="total">
         <span class="points">{{ decision().score }}</span>
-        <p class="say">{{ verdict() }}</p>
+        <p class="say">
+          {{ verdict().text }}<span class="wide">{{ verdict().limit }}</span
+          >.
+        </p>
         <div class="rest">
           <div class="scale" aria-hidden="true">
             <div class="bands" [style.grid-template-columns]="columns()">
@@ -106,7 +109,10 @@ export class Reasons {
     const { outcome, score, lateness } = this.decision();
     // Such a payment is held whatever its score is.
     const late = lateness === 'TOO_LATE' && bandOf(score, this.limits()) === 0;
-    return `${outcome}, ${late ? 'because it came too late. The score is ' : ''}${gap(score, this.limits())}.`;
+    const text = `${outcome}, ${late ? 'because it came too late. The score is ' : ''}${gap(score, this.limits())}`;
+    // On a phone the number is in the bands below, and the sentence fits on a line without it.
+    const [limit = ''] = / of \d+$/.exec(text) ?? [];
+    return { text: text.slice(0, text.length - limit.length), limit };
   });
 
   protected readonly rest = computed(() => {

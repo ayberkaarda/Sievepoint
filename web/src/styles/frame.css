@@ -425,6 +425,7 @@ sp-who .name {
   }
 
   .ids .wide,
+  .say .wide,
   .source .wide {
     display: none;
   }
