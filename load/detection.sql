@@ -1,9 +1,10 @@
 \pset footer off
-\echo Fraud by pattern. An attack is everything that one customer (or one device of a farm) had to do with on one day.
+\echo Fraud by pattern. An attack is everything that happened to one customer on one day, or with one device of a farm.
 with fraud as (
     select l.pattern, d.outcome <> 'APPROVE' as stopped, c.transaction_id is not null as looked_at, d.occurred_at,
-           case when l.pattern = 'DEVICE_FARM' then d.device_id else d.customer_id end
-               || date_trunc('day', d.occurred_at at time zone 'UTC') as attack
+           -- A farm can go on after midnight. No device belongs to two of them.
+           case when l.pattern = 'DEVICE_FARM' then d.device_id
+                else d.customer_id || date_trunc('day', d.occurred_at at time zone 'UTC') end as attack
       from label l join decision d using (transaction_id) left join fraud_case c using (transaction_id)
 ), attacks as (
     select pattern, attack, bool_or(stopped) as stopped, bool_or(looked_at) as looked_at

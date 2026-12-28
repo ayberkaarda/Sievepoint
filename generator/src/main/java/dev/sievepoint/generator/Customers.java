@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.SplittableRandom;
+import java.util.regex.Matcher;
 
 /**
  * Invented customers with habits: a city, one or two devices and a usual amount. What a customer does on a day depends
@@ -20,6 +21,9 @@ final class Customers {
     static final Duration DAY = Duration.ofDays(1);
     private static final List<Pattern> PATTERNS = List.of(Pattern.values());
 
+    private static final java.util.regex.Pattern NUMBER =
+            java.util.regex.Pattern.compile("TXN-([0-9A-Z]{1,8})-[0-9]{6,}");
+
     private final Scenario scenario;
     private final String run;
 
@@ -28,6 +32,14 @@ final class Customers {
         // Two runs that begin at different times do not use the same numbers.
         run = Long.toString(scenario.start().getEpochSecond(), Character.MAX_RADIX)
                 .toUpperCase(Locale.ROOT);
+    }
+
+    /** When the run began that made this number, if it is one of ours. */
+    static Optional<Instant> start(String id) {
+        Matcher matcher = NUMBER.matcher(id);
+        return matcher.matches()
+                ? Optional.of(Instant.ofEpochSecond(Long.parseLong(matcher.group(1), Character.MAX_RADIX)))
+                : Optional.empty();
     }
 
     /** A payment that does not have its number yet. */
