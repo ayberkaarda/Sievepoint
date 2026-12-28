@@ -12,11 +12,13 @@ compose() { docker compose --progress quiet -f docker-compose.yml -f load/compos
 sql() { compose exec -T postgres psql -U postgres -d sievepoint -qAtc "$1"; }
 fail() { echo "FAIL $1" >&2; exit 1; }
 SUMMARY=$(mktemp)
-trap 'rm -f "$SUMMARY"; compose down -v >/dev/null 2>&1' EXIT
+SENDER=sievepoint-load-sender
+# The sender has to go as well if something failed before it was done. It would go on with the next stack.
+trap 'rm -f "$SUMMARY"; docker rm -f "$SENDER" >/dev/null 2>&1; compose down -v >/dev/null 2>&1' EXIT
 compose up -d --build --wait --scale engine=2 server engine
 compose build generator
-compose run --rm --no-deps -T -e RATES="${RATE:-500}" -e DURATION="${DURATION:-PT150S}" -e CUSTOMERS=20000 -e HISTORY=PT48H \
-  generator load >load/failures.csv 2>"$SUMMARY" &
+compose run --rm --no-deps -T --name "$SENDER" -e RATES="${RATE:-500}" -e DURATION="${DURATION:-PT150S}" \
+  -e CUSTOMERS=20000 -e HISTORY=PT48H generator load >load/failures.csv 2>"$SUMMARY" &
 load=$!
 # The first line of the table is written when the past is done and the warm-up is over.
 for _ in $(seq 240); do [ -s load/failures.csv ] && break; sleep 0.5; done
