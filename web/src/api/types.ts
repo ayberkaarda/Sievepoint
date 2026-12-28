@@ -15,6 +15,8 @@ export type ShadowView = Schemas['ShadowView'];
 export type RulesetView = Schemas['RulesetView'];
 export type RevisionView = Schemas['RevisionView'];
 export type RuleView = Schemas['RuleView'];
+/** A rule with a new version, and which one that is. */
+export type AddedView = Schemas['AddedView'];
 export type VersionView = Schemas['VersionView'];
 export type Kind = RuleView['kind'];
 export type Parameters = VersionView['parameters'];

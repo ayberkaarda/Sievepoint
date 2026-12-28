@@ -6,7 +6,7 @@ import { travel, version } from '../test/rule';
 import { VersionForm } from './version-form';
 
 async function show(rule: RuleView) {
-  const addVersion = vi.fn(() => Promise.resolve(rule));
+  const addVersion = vi.fn(() => Promise.resolve({ version: 2, rule }));
   await render(VersionForm, {
     inputs: { rule },
     providers: [{ provide: Api, useValue: { addVersion } }],

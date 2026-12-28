@@ -427,6 +427,8 @@ export interface components {
       until: string | null;
     };
     RuleView: {
+      /** Format: int64 */
+      revision: number;
       id: string;
       /** @enum {string} */
       kind: 'AMOUNT' | 'VELOCITY' | 'TRAVEL' | 'NEW_DEVICE' | 'SPENDING' | 'SHARED_DEVICE';
@@ -463,6 +465,11 @@ export interface components {
         [key: string]: string;
       };
       note: string;
+    };
+    AddedView: {
+      /** Format: int32 */
+      version: number;
+      rule: components['schemas']['RuleView'];
     };
     ChangeRequest: {
       /** Format: int64 */
@@ -883,7 +890,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          '*/*': components['schemas']['RuleView'];
+          '*/*': components['schemas']['AddedView'];
         };
       };
       /** @description The request was refused */
@@ -1361,7 +1368,9 @@ export interface operations {
   };
   compare: {
     parameters: {
-      query?: never;
+      query?: {
+        live?: number | null;
+      };
       header?: never;
       path: {
         id: string;

@@ -18,6 +18,7 @@ export function version(number: number, change: Partial<VersionView> = {}): Vers
 /** Version 4 is live, version 5 in shadow, and version 2 was live before. */
 export function travel(change: Partial<RuleView> = {}): RuleView {
   return {
+    revision: 7,
     id: 'impossible-travel',
     kind: 'TRAVEL',
     description: '',

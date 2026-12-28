@@ -13,7 +13,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api/api';
 import { Failure } from '../api/failure';
-import type { ComparisonView, RuleView, RulesetView } from '../api/types';
+import type { AddedView, ComparisonView, RuleView, RulesetView } from '../api/types';
 import { live, type Live } from '../app/live';
 import { Session } from '../app/session';
 import { Who } from '../app/who';
@@ -269,8 +269,7 @@ export class RulePage {
     };
   }
 
-  protected async saved(rule: RuleView): Promise<void> {
-    const version = Math.max(...rule.versions.map((one) => one.version));
+  protected async saved({ version, rule }: AddedView): Promise<void> {
     const ruleset = this.both.value()?.ruleset;
     if (ruleset) this.both.set({ rule, ruleset });
     await this.router.navigate(['/rules', rule.id]);

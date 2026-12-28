@@ -3,6 +3,7 @@ import { inject, Service } from '@angular/core';
 import { firstValueFrom, timeout, type Observable } from 'rxjs';
 import { Failure } from './failure';
 import type {
+  AddedView,
   CasesView,
   CaseView,
   ComparisonView,
@@ -80,7 +81,7 @@ export class Api {
     return this.get(`/rules/${encodeURIComponent(id)}/versions/${String(version)}/comparison`);
   }
 
-  addVersion(id: string, points: number, parameters: Parameters, note: string): Promise<RuleView> {
+  addVersion(id: string, points: number, parameters: Parameters, note: string): Promise<AddedView> {
     return this.post(`/rules/${encodeURIComponent(id)}/versions`, { points, parameters, note });
   }
 

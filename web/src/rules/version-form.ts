@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { Api } from '../api/api';
 import { Failure } from '../api/failure';
-import type { Parameters, RuleView } from '../api/types';
+import type { AddedView, Parameters, RuleView } from '../api/types';
 import { Button } from '../ui/button';
 import { Note } from '../ui/note';
 import { fields, POINTS, read, typed, type Field } from '../words/rules';
@@ -75,7 +75,7 @@ import { ruleName, small } from '../words/text';
 export class VersionForm {
   private readonly api = inject(Api);
   readonly rule = input.required<RuleView>();
-  readonly saved = output<RuleView>();
+  readonly saved = output<AddedView>();
   readonly cancelled = output();
 
   protected readonly measures = [
