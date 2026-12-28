@@ -1,6 +1,7 @@
 package dev.sievepoint.engine;
 
 import dev.sievepoint.schemas.DeviceSighting;
+import dev.sievepoint.schemas.PaymentReader;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
@@ -27,7 +28,7 @@ final class EngineTopology {
     static Topology create(SchemaRegistryClient registry, Clock clock) {
         Topology topology = new Topology()
                 .addSource(TRANSACTIONS, new ByteArrayDeserializer(), new ByteArrayDeserializer(), Topics.TRANSACTIONS)
-                .addProcessor(INTAKE, () -> new Intake(new TransactionReader(registry)), TRANSACTIONS)
+                .addProcessor(INTAKE, () -> new Intake(new PaymentReader(registry)), TRANSACTIONS)
                 .addProcessor(DECIDE, () -> new Decide(registry, clock), INTAKE)
                 .addSink(DECISIONS, Topics.DECISIONS, new StringSerializer(), Schemas.serializer(registry), DECIDE)
                 .addSink(

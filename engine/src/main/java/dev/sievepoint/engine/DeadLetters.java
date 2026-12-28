@@ -14,24 +14,16 @@ final class DeadLetters {
     static final String DETAIL = "sievepoint.detail";
     static final String ORIGIN = "sievepoint.origin";
 
-    enum Reason {
-        /** The bytes cannot be read. */
-        MALFORMED,
-        /** They can be read, but the values cannot be true. */
-        INVALID,
-        /** The key is not the customer, so the history of the customer is on another partition. */
-        WRONG_KEY,
-        /** There is another payment with the same ID and time. */
-        CONFLICT
-    }
+    /** There is another payment with the same ID and time. All other reasons come from {@code PaymentReader}. */
+    static final String CONFLICT = "CONFLICT";
 
     private DeadLetters() {}
 
     static void send(
-            ProcessorContext<Object, Object> context, Record<byte[], byte[]> message, Reason reason, String detail) {
+            ProcessorContext<Object, Object> context, Record<byte[], byte[]> message, String reason, String detail) {
         Record<Object, Object> letter = message.withKey((Object) message.key()).withValue(message.value());
         Headers headers = letter.headers();
-        headers.add(REASON, reason.name().getBytes(UTF_8));
+        headers.add(REASON, reason.getBytes(UTF_8));
         headers.add(DETAIL, detail.getBytes(UTF_8));
         context.recordMetadata()
                 .ifPresent(origin -> headers.add(ORIGIN, place(origin).getBytes(UTF_8)));

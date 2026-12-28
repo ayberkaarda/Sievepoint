@@ -59,7 +59,7 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
                         context,
                         message.withKey(message.key().getBytes(UTF_8))
                                 .withValue(message.value().bytes()),
-                        DeadLetters.Reason.CONFLICT,
+                        DeadLetters.CONFLICT,
                         "another payment has this ID and this time");
         }
     }
