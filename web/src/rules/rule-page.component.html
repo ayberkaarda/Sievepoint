@@ -17,7 +17,12 @@
     <p class="intro">{{ intro() }}</p>
     @if (add() !== undefined) {
       @if (session.admin()) {
-        <sp-version-form [rule]="rule" (saved)="saved($event)" (cancelled)="cancelled()" />
+        <sp-version-form
+          [rule]="rule"
+          (saved)="saved($event)"
+          (unsure)="both.refresh()"
+          (cancelled)="cancelled()"
+        />
       } @else {
         <p class="more">This key may look at rules but not change them.</p>
       }

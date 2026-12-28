@@ -1,4 +1,14 @@
-import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Api } from '../api/api';
 import { Failure } from '../api/failure';
 import type { AddedView, Parameters, RuleView } from '../api/types';
@@ -63,7 +73,13 @@ import { ruleName, small } from '../words/text';
         <p class="hint">Whoever looks at the versions later reads this</p>
       </div>
       @if (trouble(); as trouble) {
-        <sp-note kind="bad" head="The version was not saved">{{ trouble.message }}</sp-note>
+        @if (trouble.unanswered) {
+          <sp-note kind="bad" head="It is not known whether the version was saved"
+            >{{ trouble.message }} Look at the versions of this rule before you try again.</sp-note
+          >
+        } @else {
+          <sp-note kind="bad" head="The version was not saved">{{ trouble.message }}</sp-note>
+        }
       }
       <div class="buttons">
         <button spButton type="submit" [disabled]="busy()">Save as a draft</button>
@@ -74,8 +90,11 @@ import { ruleName, small } from '../words/text';
 })
 export class VersionForm {
   private readonly api = inject(Api);
+  private readonly life = inject(DestroyRef);
   readonly rule = input.required<RuleView>();
   readonly saved = output<AddedView>();
+  /** Nobody knows whether there is a new version, so the page has to look again. */
+  readonly unsure = output();
   readonly cancelled = output();
 
   protected readonly measures = [
@@ -83,14 +102,16 @@ export class VersionForm {
     { value: 'SUM_CENTS', name: 'Their sum' },
   ];
 
-  private readonly model = computed(
-    () => {
-      const { versions, liveVersion } = this.rule();
-      return versions.find((one) => one.version === liveVersion) ?? versions[0];
-    },
-    // A poll in the background must not touch what somebody has typed.
-    { equal: (a, b) => a?.version === b?.version },
-  );
+  private readonly id = computed(() => this.rule().id);
+  /** The rule as it was at the beginning. A poll in the background must not touch what somebody has typed. */
+  private readonly start = computed(() => {
+    this.id();
+    return untracked(this.rule);
+  });
+  private readonly model = computed(() => {
+    const { versions, liveVersion } = this.start();
+    return versions.find((one) => one.version === liveVersion) ?? versions[0];
+  });
   protected readonly measure = linkedSignal(() => this.model()?.parameters['measure'] ?? 'COUNT');
   protected readonly all = computed((): Field[] => [
     ...fields(this.rule().kind, { measure: this.measure() }),
@@ -100,7 +121,7 @@ export class VersionForm {
     const model = this.model();
     const start = { ...model?.parameters, points: String(model?.points ?? '') } as Record<string, string>;
     return Object.fromEntries(
-      [...fields(this.rule().kind, model?.parameters ?? {}), POINTS].map((field) => [
+      [...fields(this.start().kind, model?.parameters ?? {}), POINTS].map((field) => [
         field.name,
         typed(field, start[field.name]),
       ]),
@@ -161,13 +182,15 @@ export class VersionForm {
     this.busy.set(true);
     this.trouble.set(undefined);
     try {
-      this.saved.emit(
-        await this.api.addVersion(this.rule().id, Number(points), parameters, this.note().trim()),
-      );
+      const added = await this.api.addVersion(this.rule().id, Number(points), parameters, this.note().trim());
+      if (!this.life.destroyed) this.saved.emit(added);
+      // It stays busy, because the page goes on and a second click would make a second version.
     } catch (error) {
-      this.trouble.set(Failure.of(error));
-    } finally {
+      if (this.life.destroyed) return;
+      const failure = Failure.of(error);
+      this.trouble.set(failure);
       this.busy.set(false);
+      if (failure.unanswered) this.unsure.emit();
     }
   }
 }
