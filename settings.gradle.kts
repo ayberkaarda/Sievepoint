@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "sievepoint"
 
-include("domain", "engine", "generator", "schemas")
+include("domain", "engine", "generator", "schemas", "server")
