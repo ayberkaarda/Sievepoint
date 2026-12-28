@@ -101,7 +101,7 @@ public final class Decider {
                         Map.of("amountCents", text(payment.amountCents())));
             case Condition.Velocity velocity -> velocity(rule, velocity, payment);
             case Condition.Travel travel -> travel(rule, travel, payment);
-            case Condition.NewDevice _ -> device(rule, payment, profile);
+            case Condition.NewDevice device -> device(rule, device, payment, profile);
             case Condition.Spending spending -> spending(rule, spending, payment, profile);
             case Condition.SharedDevice _ -> notApplicable(rule, "ASKED_LATER");
         };
@@ -140,19 +140,26 @@ public final class Decider {
                         "kmh", text(kmh)));
     }
 
-    private static RuleResult device(Rule rule, Payment payment, Optional<Profile> profile) {
-        // The first payment of a customer has a new device by nature.
-        if (profile.isEmpty()) {
+    private static RuleResult device(
+            Rule rule, Condition.NewDevice device, Payment payment, Optional<Profile> profile) {
+        // The first device of a customer is new by nature.
+        Optional<Instant> begin = profile.flatMap(Profile::begin).filter(first -> first.isBefore(payment.at()));
+        if (begin.isEmpty()) {
             return notApplicable(rule, "NO_EARLIER_PAYMENT");
         }
-        Profile.Device known = profile.get().devices().get(payment.device());
-        if (known == null || known.first().isAfter(payment.at())) {
-            return result(rule, true, Map.of("device", payment.device()));
-        }
+        Profile.Device known = profile.orElseThrow().devices().get(payment.device());
+        Instant first = known == null || known.first().isAfter(payment.at()) ? payment.at() : known.first();
+        Duration age = Duration.between(first, payment.at());
         return result(
                 rule,
-                false,
-                Map.of("device", payment.device(), "firstSeen", known.first().toString()));
+                begin.get().isBefore(first) && age.compareTo(device.newFor()) <= 0,
+                Map.of(
+                        "device",
+                        payment.device(),
+                        "firstSeen",
+                        first.toString(),
+                        "knownSeconds",
+                        text(age.toSeconds())));
     }
 
     private static RuleResult spending(

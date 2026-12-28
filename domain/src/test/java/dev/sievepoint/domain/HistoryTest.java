@@ -121,24 +121,34 @@ class HistoryTest {
     }
 
     @Test
-    void anUnknownDeviceMatchesOnce() {
-        Condition device = new Condition.NewDevice();
+    void aDeviceIsNewForAWhile() {
+        Condition device = new Condition.NewDevice(Duration.ofMinutes(10));
         assertThat(ask(device, at(Duration.ZERO)).status()).isEqualTo(Status.NOT_APPLICABLE);
+        // The first one of the customer is not suspicious, however young it is.
         assertThat(ask(device, at(Duration.ofMinutes(1))).status()).isEqualTo(Status.NOT_MATCHED);
         assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(2)))).status())
                 .isEqualTo(Status.MATCHED);
-        assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(3)))).facts())
-                .containsEntry("firstSeen", NOON.plusSeconds(120).toString());
+        RuleResult last = ask(device, with("DEV-2", at(Duration.ofMinutes(12))));
+        assertThat(last.status()).isEqualTo(Status.MATCHED);
+        assertThat(last.facts())
+                .containsEntry("firstSeen", NOON.plusSeconds(120).toString())
+                .containsEntry("knownSeconds", "600");
+        assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(12).plusMillis(1))))
+                        .status())
+                .isEqualTo(Status.NOT_MATCHED);
     }
 
     @Test
     void aLatePaymentDoesNotKnowTheDeviceOfAYoungerOne() {
-        Condition device = new Condition.NewDevice();
+        Condition device = new Condition.NewDevice(Duration.ZERO);
         ask(device, at(Duration.ZERO));
         ask(device, with("DEV-2", at(Duration.ofMinutes(3))));
 
         assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(2)))).matched())
                 .isTrue();
+        // Before everything that is known, nothing is new.
+        assertThat(ask(device, with("DEV-3", at(Duration.ofMinutes(-1)))).status())
+                .isEqualTo(Status.NOT_APPLICABLE);
     }
 
     @Test

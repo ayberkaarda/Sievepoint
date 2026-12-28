@@ -43,7 +43,8 @@ public final class Conditions {
                 Map.of(
                         "overKmh", Integer.toString(travel.overKmh()),
                         "fromKm", Integer.toString(travel.fromKm()));
-            case Condition.NewDevice _ -> Map.of();
+            case Condition.NewDevice device ->
+                Map.of("newForSeconds", Long.toString(device.newFor().toSeconds()));
             case Condition.Spending spending ->
                 Map.of(
                         "atLeastPercent", Integer.toString(spending.atLeastPercent()),
@@ -70,7 +71,7 @@ public final class Conditions {
                         given.number("atLeast"),
                         Duration.ofSeconds(given.number("windowSeconds")));
             case TRAVEL -> new Condition.Travel(given.integer("overKmh"), given.integer("fromKm"));
-            case NEW_DEVICE -> new Condition.NewDevice();
+            case NEW_DEVICE -> new Condition.NewDevice(Duration.ofSeconds(given.number("newForSeconds")));
             case SPENDING -> new Condition.Spending(given.integer("atLeastPercent"), given.integer("minPayments"));
             case SHARED_DEVICE ->
                 new Condition.SharedDevice(
