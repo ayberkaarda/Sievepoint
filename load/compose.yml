@@ -1,0 +1,6 @@
+# On top of docker-compose.yml, for the scripts in this folder.
+services:
+  engine:
+    environment:
+      SIEVEPOINT_STANDBYS: ${STANDBYS:-0}
+      SIEVEPOINT_THREADS: ${THREADS:-4}

@@ -102,6 +102,32 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+  observations:
+    enable:
+      # Every second a trace that says nothing.
+      tasks.scheduled: false
+      spring.security: false
+  tracing:
+    sampling:
+      # A share of the payments. A sender that begins a trace itself decides for its payment.
+      probability: ${SIEVEPOINT_TRACE_SHARE:0.01}
+    export:
+      enabled: ${SIEVEPOINT_TELEMETRY:false}
+  otlp:
+    metrics:
+      export:
+        enabled: ${SIEVEPOINT_TELEMETRY:false}
+        url: ${SIEVEPOINT_OTLP:http://localhost:4318}/v1/metrics
+        step: 15s
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+      # Without it the numbers of several instances overwrite each other. In a container this is its ID.
+      service.instance.id: ${SIEVEPOINT_INSTANCE:${HOSTNAME:local}}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${SIEVEPOINT_OTLP:http://localhost:4318}/v1/traces
 
 springdoc:
   swagger-ui:

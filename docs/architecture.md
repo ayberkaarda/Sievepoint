@@ -2,7 +2,7 @@
 
 Sievepoint decides about payments while they happen: `APPROVE`, `REVIEW` or `DECLINE`. This document says how it is built. The reasons for each decision are in [adr](adr).
 
-Parts that a later phase adds are marked with its number. The [phases](#phases) are at the end.
+The [phases](#phases) in which it was built are at the end.
 
 ## What it promises
 
@@ -170,6 +170,14 @@ Every call of the API has a key: `Authorization: Bearer ...`. The database only 
 
 The document of the API is in [openapi.json](openapi.json), and a running server shows it at `/docs`.
 
+## Watching it
+
+```sh
+SIEVEPOINT_TELEMETRY=true docker compose --profile observability up -d --wait
+```
+
+Grafana is at `http://localhost:3001` (admin, admin) with a dashboard: how long payments wait, how many are waiting, which rules match, dead letters, and open cases. One payment in a hundred has a trace through the engine and the server ([ADR-0014](adr/0014-watching-the-engine.md)). All programs write their log as JSON.
+
 ## When something fails
 
 | What | What happens |
@@ -194,5 +202,5 @@ The document of the API is in [openapi.json](openapi.json), and a running server
 2. The history of each customer: velocity, travel, devices and spending, with late and repeated payments.
 3. Rules that change while the engine runs, with versions and roll back, and the store of decisions.
 4. Shadow mode, replay, and cases for analysts.
-5. Observability, failure tests and the benchmark report.
+5. Observability, failure tests and the [benchmark report](benchmarks.md).
 6. The console, an Angular application.

@@ -115,6 +115,9 @@ services:
       SIEVEPOINT_DB_URL: jdbc:postgresql://postgres:5432/sievepoint
       SIEVEPOINT_DB_PASSWORD: ${SIEVEPOINT_DB_APP_PASSWORD:-app-change-me}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      SIEVEPOINT_TELEMETRY: ${SIEVEPOINT_TELEMETRY:-false}
+      SIEVEPOINT_TRACE_SHARE: ${SIEVEPOINT_TRACE_SHARE:-0.01}
+      SIEVEPOINT_OTLP: http://telemetry:4318
     ports:
       - "127.0.0.1:${SIEVEPOINT_PORT:-8080}:8080"
     depends_on:
@@ -143,6 +146,9 @@ services:
       SIEVEPOINT_DB_URL: jdbc:postgresql://postgres:5432/sievepoint
       SIEVEPOINT_DB_PASSWORD: ${SIEVEPOINT_DB_APP_PASSWORD:-app-change-me}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      SIEVEPOINT_TELEMETRY: ${SIEVEPOINT_TELEMETRY:-false}
+      SIEVEPOINT_TRACE_SHARE: ${SIEVEPOINT_TRACE_SHARE:-0.01}
+      SIEVEPOINT_OTLP: http://telemetry:4318
     depends_on:
       server:
         condition: service_healthy
@@ -156,6 +162,9 @@ services:
       <<: *connections
       SIEVEPOINT_STATE: /state
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      SIEVEPOINT_TELEMETRY: ${SIEVEPOINT_TELEMETRY:-false}
+      SIEVEPOINT_TRACE_SHARE: ${SIEVEPOINT_TRACE_SHARE:-0.01}
+      SIEVEPOINT_OTLP: http://telemetry:4318
     volumes:
       # Without a name, so each instance has its own: docker compose up -d --scale engine=2
       - /state
@@ -180,6 +189,20 @@ services:
     depends_on:
       setup:
         condition: service_completed_successfully
+
+  # Grafana with stores for metrics and traces:
+  # SIEVEPOINT_TELEMETRY=true docker compose --profile observability up -d
+  telemetry:
+    image: grafana/otel-lgtm:0.44.0
+    profiles: ["observability"]
+    healthcheck:
+      # The image brings the check itself, but gives up early on a busy computer.
+      start_period: 180s
+    ports:
+      - "127.0.0.1:${SIEVEPOINT_GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./deploy/grafana/sievepoint.json:/otel-lgtm/grafana/conf/provisioning/dashboards/sievepoint.json:ro
+      - ./deploy/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/sievepoint.yaml:ro
 
 volumes:
   kafka:

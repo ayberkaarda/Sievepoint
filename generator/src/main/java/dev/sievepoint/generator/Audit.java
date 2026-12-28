@@ -49,6 +49,16 @@ final class Audit {
         }
     }
 
+    /** Waits until everything is decided that is in the topic now. */
+    static void waitForTheEngine(Settings settings) throws IOException, InterruptedException {
+        try (SchemaRegistryClient registry = Schemas.client(settings.registry())) {
+            Audit audit = new Audit(settings, registry);
+            try (Reader reader = audit.new Reader(Topics.TRANSACTIONS)) {
+                audit.waitForTheEngine(reader.ends());
+            }
+        }
+    }
+
     private boolean run() throws InterruptedException {
         Set<String> sent = new HashSet<>();
         long[] refused = new long[1];

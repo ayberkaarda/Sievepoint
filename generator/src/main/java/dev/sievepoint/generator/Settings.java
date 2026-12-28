@@ -1,6 +1,8 @@
 package dev.sievepoint.generator;
 
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /** Settings from the environment, as containers have them. */
@@ -33,6 +35,18 @@ record Settings(Map<String, String> environment) {
     /** How much of the past is made at once, before the generator goes on in real time. */
     Duration history() {
         return Duration.parse(environment.getOrDefault("HISTORY", "PT24H"));
+    }
+
+    /** Payments per second of each step of a measurement. */
+    List<Integer> rates() {
+        return Arrays.stream(environment.getOrDefault("RATES", "500").split(","))
+                .map(Integer::valueOf)
+                .toList();
+    }
+
+    /** How long each step takes. */
+    Duration duration() {
+        return Duration.parse(environment.getOrDefault("DURATION", "PT30S"));
     }
 
     boolean live() {

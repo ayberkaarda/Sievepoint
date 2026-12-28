@@ -12,10 +12,12 @@ import org.apache.kafka.streams.processor.api.Record;
 final class Intake implements Processor<byte[], byte[], Object, Object> {
 
     private final PaymentReader reader;
+    private final Telemetry telemetry;
     private ProcessorContext<Object, Object> context;
 
-    Intake(PaymentReader reader) {
+    Intake(PaymentReader reader, Telemetry telemetry) {
         this.reader = reader;
+        this.telemetry = telemetry;
     }
 
     /** A payment and the bytes that it came in. */
@@ -53,6 +55,7 @@ final class Intake implements Processor<byte[], byte[], Object, Object> {
                     context.recordMetadata().orElseThrow().partition(),
                     Instant.ofEpochMilli(message.timestamp()));
         } catch (Refused e) {
+            telemetry.refused(e.reason().name());
             DeadLetters.send(context, message, e.reason().name(), e.getMessage());
             return;
         }

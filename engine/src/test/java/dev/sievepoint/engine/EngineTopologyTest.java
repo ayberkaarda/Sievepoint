@@ -30,6 +30,8 @@ import dev.sievepoint.schemas.Wire;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.tracing.propagation.Propagator;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -79,7 +81,12 @@ class EngineTopologyTest {
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "test");
         settings.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "nowhere:9092");
         driver = new TopologyTestDriver(
-                EngineTopology.create(client, Clock.fixed(DECIDED, ZoneOffset.UTC), 1), settings);
+                EngineTopology.create(
+                        client,
+                        Clock.fixed(DECIDED, ZoneOffset.UTC),
+                        1,
+                        new Telemetry(new SimpleMeterRegistry(), Propagator.NOOP)),
+                settings);
         transactions = driver.createInputTopic(Topics.TRANSACTIONS, new StringSerializer(), new ByteArraySerializer());
         rulesets = driver.createInputTopic(Topics.RULESETS, new StringSerializer(), new ByteArraySerializer());
         publish(Ruleset.initial());

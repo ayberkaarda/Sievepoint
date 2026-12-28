@@ -44,6 +44,15 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.8.1
           scan source --recursive /src
 
+  failures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Slower than the computer of docs/benchmarks.md, so this looks at what is lost and not at how long it takes.
+      - name: Kill an engine, Kafka and PostgreSQL under load
+        run: RATE=200 load/failures.sh
+
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 25
