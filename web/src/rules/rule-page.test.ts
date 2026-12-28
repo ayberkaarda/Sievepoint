@@ -40,7 +40,7 @@ describe('The page of a rule', () => {
     rule: vi.fn((id: string) => Promise.resolve({ ...rule, id })),
     ruleset: vi.fn(() => Promise.resolve(ruleset)),
     comparison: vi.fn((_: string, candidate: number, live: number | undefined) =>
-      Promise.resolve(comparison(candidate, live ?? 4)),
+      Promise.resolve(comparison(candidate, live ?? rule.liveVersion ?? 0)),
     ),
     activate: vi.fn((): Promise<RuleView> => Promise.resolve(rule)),
     retire: vi.fn((): Promise<RuleView> => Promise.resolve(rule)),
@@ -186,6 +186,7 @@ describe('The page of a rule', () => {
     rule = travel({ ...RULE, liveVersion: null, rollBackTo: null });
     await open();
     expect(note()).toContain('No version is live');
+    expect(document.body.textContent).toContain('Impossible travel v5 runs in shadow on');
     expect(note()).toContain('v5 runs in shadow. It is asked about every payment and decides nothing.');
   });
 });

@@ -172,13 +172,14 @@ export class RulePage {
       const version = `v${String(candidate.version)}`;
       // The service does not say when an older pair was asked.
       const time = last && this.chosen() === undefined ? `, ${period(last)}` : '';
+      const beside = compared && !compared.alone ? ` next to ${compared.live}` : '';
       if (!this.running()) {
         const result = compared
           ? ` It covered ${count(compared.payments)} payments, and ${version} would have changed ${many(changed(compared), 'outcome')}. The figures can still grow a little, until the last decisions and labels have arrived.`
           : '';
-        return `The shadow run of ${version}${compared ? ` next to ${compared.live}` : ''} is over${time}.${result}`;
+        return `The shadow run of ${version}${beside} is over${time}.${result}`;
       }
-      const next = compared ? ` next to ${compared.live} on ${count(compared.payments)} payments` : '';
+      const next = compared ? `${beside} on ${count(compared.payments)} payments` : '';
       return `${this.name()} ${version} runs in shadow${next}${time}. It changes nothing for real.`;
     }
     const one = rule.versions.find((version) => version.version === rule.liveVersion);
