@@ -34,8 +34,10 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -144,20 +146,63 @@ class EngineTest {
                         new StringSerializer(),
                         new ByteArraySerializer());
                 KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(
-                        Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, Infrastructure.kafka()),
+                        Map.of(
+                                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                                Infrastructure.kafka(),
+                                ConsumerConfig.ISOLATION_LEVEL_CONFIG,
+                                "read_committed"),
                         new ByteArrayDeserializer(),
                         new ByteArrayDeserializer())) {
             TopicPartition letters = new TopicPartition(Topics.DEAD_LETTERS, 0);
             consumer.assign(List.of(letters));
             consumer.seekToBeginning(List.of(letters));
-            producer.send(new ProducerRecord<>(Topics.TRANSACTIONS, "CUS-0", large))
+            RecordMetadata sent = producer.send(new ProducerRecord<>(Topics.TRANSACTIONS, "CUS-0", large))
                     .get();
             await().atMost(Duration.ofMinutes(1)).until(() -> {
                 boolean found = false;
                 for (var letter : consumer.poll(Duration.ofMillis(200))) {
-                    found |= Arrays.equals(letter.value(), large);
+                    if (Arrays.equals(letter.value(), large)) {
+                        found = true;
+                        assertThat(new String(letter.key(), UTF_8)).isEqualTo("CUS-0");
+                        assertThat(header(letter.headers(), DeadLetters.REASON)).isEqualTo("MALFORMED");
+                        assertThat(header(letter.headers(), DeadLetters.ORIGIN))
+                                .isEqualTo("transactions-%d@%d".formatted(sent.partition(), sent.offset()));
+                    }
                 }
                 return found;
+            });
+        }
+    }
+
+    private static String header(Headers headers, String name) {
+        return new String(headers.lastHeader(name).value(), UTF_8);
+    }
+
+    /** A decision has the headers of the payment and is larger, so the largest payment needs more room on its way out. */
+    @Test
+    void theLargestPaymentIsDecidedAndTheNextOneAsWell() throws Exception {
+        try (SchemaRegistryClient registry = Schemas.client(Infrastructure.registry());
+                KafkaProducer<String, byte[]> producer = new KafkaProducer<>(
+                        Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, Infrastructure.kafka()),
+                        new StringSerializer(),
+                        new ByteArraySerializer());
+                KafkaConsumer<String, Decision> consumer = consumer(registry)) {
+            consumer.subscribe(List.of(Topics.DECISIONS));
+            byte[] noise = new byte[1024 * 1024 - 400];
+            new Random(2).nextBytes(noise);
+            for (String id : List.of("TXN-LARGE", "TXN-NEXT")) {
+                byte[] value = Schemas.<Transaction>serializer(registry)
+                        .serialize(Topics.TRANSACTIONS, Wire.toWire(payment(id, "CUS-LARGE", 1)));
+                ProducerRecord<String, byte[]> message = new ProducerRecord<>(Topics.TRANSACTIONS, "CUS-LARGE", value);
+                if (id.equals("TXN-LARGE")) {
+                    message.headers().add("noise", noise);
+                }
+                producer.send(message).get();
+            }
+            List<Decision> decisions = new ArrayList<>();
+            await().atMost(Duration.ofMinutes(1)).until(() -> {
+                consumer.poll(Duration.ofMillis(200)).forEach(message -> decisions.add(message.value()));
+                return ids(decisions, "CUS-LARGE").equals(List.of("TXN-LARGE", "TXN-NEXT"));
             });
         }
     }
@@ -196,19 +241,37 @@ class EngineTest {
     @Test
     void aTopicThatDoesNotFitIsNotAccepted() throws Exception {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", Infrastructure.kafka()))) {
-            ConfigResource topic = new ConfigResource(ConfigResource.Type.TOPIC, Topics.LABELS);
-            for (String kind : List.of("CreateTime", "LogAppendTime")) {
-                ConfigEntry entry = new ConfigEntry("message.timestamp.type", kind);
-                admin.incrementalAlterConfigs(
-                                Map.of(topic, List.of(new AlterConfigOp(entry, AlterConfigOp.OpType.SET))))
-                        .all()
-                        .get();
-                if (kind.equals("CreateTime")) {
-                    assertThatThrownBy(() -> Setup.run(Infrastructure.kafka(), Infrastructure.registry(), (short) 1))
-                            .hasMessageContaining("message.timestamp.type");
-                }
+            for (ConfigEntry wrong : List.of(
+                    new ConfigEntry("message.timestamp.type", "CreateTime"),
+                    new ConfigEntry("cleanup.policy", "compact"),
+                    new ConfigEntry("retention.ms", "86400000"),
+                    new ConfigEntry("max.message.bytes", "1000"))) {
+                alter(admin, wrong);
+                assertThatThrownBy(() -> Setup.run(Infrastructure.kafka(), Infrastructure.registry(), (short) 1))
+                        .hasMessageContaining(wrong.name());
+                alter(admin, before(wrong));
             }
+            // Longer than needed is no problem.
+            alter(admin, new ConfigEntry("retention.ms", "-1"));
         }
         Setup.run(Infrastructure.kafka(), Infrastructure.registry(), (short) 1);
+    }
+
+    private static ConfigEntry before(ConfigEntry wrong) {
+        return new ConfigEntry(
+                wrong.name(),
+                switch (wrong.name()) {
+                    case "message.timestamp.type" -> "LogAppendTime";
+                    case "cleanup.policy" -> "delete";
+                    case "retention.ms" -> "-1";
+                    default -> "2097152";
+                });
+    }
+
+    private static void alter(Admin admin, ConfigEntry entry) throws Exception {
+        ConfigResource topic = new ConfigResource(ConfigResource.Type.TOPIC, Topics.LABELS);
+        admin.incrementalAlterConfigs(Map.of(topic, List.of(new AlterConfigOp(entry, AlterConfigOp.OpType.SET))))
+                .all()
+                .get();
     }
 }
