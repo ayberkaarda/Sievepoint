@@ -1,9 +1,11 @@
 package dev.sievepoint.engine;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import dev.sievepoint.domain.Decider;
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Ruleset;
-import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Wire;
 import java.time.Clock;
 import java.time.Instant;
@@ -11,12 +13,13 @@ import org.apache.kafka.streams.processor.api.Processor;
 import org.apache.kafka.streams.processor.api.ProcessorContext;
 import org.apache.kafka.streams.processor.api.Record;
 
-/** Decides about each payment. */
-final class Decide implements Processor<String, Payment, String, Decision> {
+/** Decides about each payment once. */
+final class Decide implements Processor<String, Intake.Arrived, Object, Object> {
 
     private final Ruleset ruleset;
     private final Clock clock;
-    private ProcessorContext<String, Decision> context;
+    private ProcessorContext<Object, Object> context;
+    private Decider decider;
 
     Decide(Ruleset ruleset, Clock clock) {
         this.ruleset = ruleset;
@@ -24,14 +27,32 @@ final class Decide implements Processor<String, Payment, String, Decision> {
     }
 
     @Override
-    public void init(ProcessorContext<String, Decision> newContext) {
+    public void init(ProcessorContext<Object, Object> newContext) {
         context = newContext;
+        decider = new Decider(new StoredMemory(newContext));
     }
 
     @Override
-    public void process(Record<String, Payment> message) {
-        Instant received = Instant.ofEpochMilli(message.timestamp());
-        Decision decision = Wire.toWire(Decider.decide(message.value(), ruleset), received, clock.instant());
-        context.forward(message.withValue(decision));
+    public void process(Record<String, Intake.Arrived> message) {
+        Payment payment = message.value().payment();
+        switch (decider.decide(payment, ruleset)) {
+            case Verdict.Decided decided -> {
+                Instant received = Instant.ofEpochMilli(message.timestamp());
+                context.forward(
+                        message.withKey((Object) message.key())
+                                .withValue(Wire.toWire(decided.decision(), received, clock.instant())),
+                        EngineTopology.DECISIONS);
+            }
+            case Verdict.Repeated _ -> {
+                // The decision is in the topic already.
+            }
+            case Verdict.Conflicting _ ->
+                DeadLetters.send(
+                        context,
+                        message.withKey(message.key().getBytes(UTF_8))
+                                .withValue(message.value().bytes()),
+                        DeadLetters.Reason.CONFLICT,
+                        "another payment has this ID and this time");
+        }
     }
 }

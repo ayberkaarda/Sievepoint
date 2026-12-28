@@ -93,7 +93,7 @@ services:
       start_period: 60s
       retries: 20
 
-  # Invented customers: a day of the past at once, then in real time.
+  # Invented customers: a month of the past at once, then in real time.
   generator:
     image: sievepoint-generator
     build:
@@ -103,8 +103,8 @@ services:
     environment:
       <<: *connections
       SEED: ${SEED:-20261228}
-      CUSTOMERS: ${CUSTOMERS:-20000}
-      HISTORY: ${HISTORY:-PT24H}
+      CUSTOMERS: ${CUSTOMERS:-5000}
+      HISTORY: ${HISTORY:-PT720H}
       LIVE: ${LIVE:-true}
     depends_on:
       setup:

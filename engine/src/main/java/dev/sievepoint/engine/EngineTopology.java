@@ -9,20 +9,21 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.streams.Topology;
+import org.apache.kafka.streams.state.StoreBuilder;
 
 /** The way of a payment through the engine. */
 final class EngineTopology {
 
     static final String DECIDE = "decide";
     static final String DEAD_LETTERS = "dead-letters";
+    static final String DECISIONS = "decisions";
     private static final String INTAKE = "intake";
     private static final String TRANSACTIONS = "transactions";
-    private static final String DECISIONS = "decisions";
 
     private EngineTopology() {}
 
     static Topology create(SchemaRegistryClient registry, Ruleset ruleset, Clock clock) {
-        return new Topology()
+        Topology topology = new Topology()
                 .addSource(TRANSACTIONS, new ByteArrayDeserializer(), new ByteArrayDeserializer(), Topics.TRANSACTIONS)
                 .addProcessor(INTAKE, () -> new Intake(new TransactionReader(registry)), TRANSACTIONS)
                 .addProcessor(DECIDE, () -> new Decide(ruleset, clock), INTAKE)
@@ -32,6 +33,11 @@ final class EngineTopology {
                         Topics.DEAD_LETTERS,
                         new ByteArraySerializer(),
                         new ByteArraySerializer(),
-                        INTAKE);
+                        INTAKE,
+                        DECIDE);
+        for (StoreBuilder<?> store : StoredMemory.stores()) {
+            topology.addStateStore(store, DECIDE);
+        }
+        return topology;
     }
 }

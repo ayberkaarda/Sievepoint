@@ -89,7 +89,7 @@ final class Audit {
         System.out.printf(
                 "payments %d, missing %d, decided more than once %d, outcomes %s%nunreadable records %d, dead letters %s%n",
                 sent.size(), missing, repeated, outcomes, unreadable[0], letters);
-        return !sent.isEmpty() && missing == 0;
+        return !sent.isEmpty() && missing == 0 && repeated == 0;
     }
 
     /** The engine commits where it is together with what it decided, so afterwards every decision is there. */

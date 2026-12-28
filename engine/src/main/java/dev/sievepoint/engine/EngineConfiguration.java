@@ -6,12 +6,16 @@ import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import io.micrometer.core.instrument.binder.kafka.KafkaStreamsMetrics;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Properties;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.streams.CloseOptions;
+import org.apache.kafka.streams.CloseOptions.GroupMembershipOperation;
 import org.apache.kafka.streams.KafkaStreams;
 import org.apache.kafka.streams.StreamsConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +23,8 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 class EngineConfiguration {
+
+    private static final Duration GOODBYE = Duration.ofSeconds(20);
 
     private static final Logger log = LoggerFactory.getLogger(EngineConfiguration.class);
 
@@ -32,13 +38,26 @@ class EngineConfiguration {
         return Schemas.client(properties.registry());
     }
 
-    @Bean(initMethod = "start", destroyMethod = "close")
+    @Bean(initMethod = "start", destroyMethod = "")
     KafkaStreams streams(EngineProperties properties, SchemaRegistryClient registry, Clock clock) {
         KafkaStreams streams =
                 new KafkaStreams(EngineTopology.create(registry, Ruleset.initial(), clock), settings(properties));
         streams.setUncaughtExceptionHandler(new Restart());
         streams.setStateListener((now, before) -> log.info("The engine went from {} to {}", before, now));
         return streams;
+    }
+
+    @Bean
+    DisposableBean goodbye(KafkaStreams streams) {
+        return () -> leave(streams);
+    }
+
+    /** Tells the others, so that they take over at once instead of waiting for the session to end. */
+    static void leave(KafkaStreams streams) {
+        if (!streams.close(CloseOptions.groupMembershipOperation(GroupMembershipOperation.LEAVE_GROUP)
+                .withTimeout(GOODBYE))) {
+            log.warn("The engine did not stop in time. What it did not commit will be done again");
+        }
     }
 
     static Properties settings(EngineProperties properties) {
@@ -53,6 +72,9 @@ class EngineConfiguration {
         settings.put(StreamsConfig.PROCESSING_GUARANTEE_CONFIG, StreamsConfig.EXACTLY_ONCE_V2);
         settings.put(
                 StreamsConfig.COMMIT_INTERVAL_MS_CONFIG, properties.commit().toMillis());
+        // An instance that dies says nothing. Its payments wait until the others notice.
+        settings.put(StreamsConfig.consumerPrefix(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG), 10_000);
+        settings.put(StreamsConfig.consumerPrefix(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG), 2_000);
         // A new installation decides about everything that is there already.
         settings.put(StreamsConfig.consumerPrefix(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG), "earliest");
         return settings;

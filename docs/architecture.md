@@ -6,9 +6,9 @@ Parts that a later phase adds are marked with its number. The [phases](#phases) 
 
 ## What it promises
 
-1. **Every valid payment gets one decision.** Reading a payment, changing the state and writing the decision are one Kafka transaction, so a crash in between leaves nothing half done.
+1. **Every valid payment gets one decision,** also if it is sent twice. Reading a payment, changing the state and writing the decision are one Kafka transaction, so a crash in between leaves nothing half done.
 2. **A decision can be explained.** It carries its score, every rule that was asked, the version of each rule, and the values that the rule looked at.
-3. **The same payments with the same rules give the same decisions.** Nothing in a decision depends on the time of day, on the number of instances or on what happened to other customers *(2, 4)*.
+3. **The same payments with the same rules give the same decisions.** Nothing in a decision depends on the time of day, on the number of instances or on what happened to other customers ([ADR-0007](adr/0007-late-payments.md)).
 4. **A broken record stops nobody.** It is put aside, byte for byte as it came, with the reason.
 
 ## Parts
@@ -63,9 +63,13 @@ flowchart TB
     possible -- no --> invalid([dead letters: INVALID])
     possible -- yes --> key{key is the customer?}
     key -- no --> wrong([dead letters: WRONG_KEY])
-    key -- yes --> rules[ask every live rule]
+    key -- yes --> known{decided before?}
+    known -- yes, the same --> nothing([nothing: the decision is there])
+    known -- yes, with other values --> conflict([dead letters: CONFLICT])
+    known -- no --> rules[ask every live rule, with the history]
     rules --> score[add up the points, 100 at most]
-    score --> out([decisions])
+    score --> remember[remember the payment]
+    remember --> out([decisions])
 ```
 
 A score of 40 holds a payment for a person, and one of 70 declines it.
@@ -77,10 +81,32 @@ A rule is a kind and some numbers, for example "amount" and "over 1,000 euros". 
 | Kind | Matches when |
 | --- | --- |
 | Amount | The amount is above a limit |
-| Velocity *(2)* | The number or the sum of the payments in a window reaches a limit |
-| Impossible travel *(2)* | The way from the last payment would have been faster than a limit |
-| New device *(2)* | The customer never paid with this device |
-| Spending *(2)* | The amount is a multiple of the usual one |
+| Velocity | The number or the sum of the payments in a window reaches a limit |
+| Impossible travel | The way from the last payment would have been faster than a limit |
+| New device | The customer has paid before, but not with this device |
+| Spending | The amount is a multiple of the usual one, which is the mean of the 30 days before |
+
+## The history of a customer
+
+Two stores on the disk of the instance that owns the customer, each with a copy in Kafka ([ADR-0006](adr/0006-the-history-of-a-customer.md)):
+
+| Store | What is in it | How long |
+| --- | --- | --- |
+| `history` | Every payment: time, amount and place | 24 hours and 5 minutes, which is the longest window and the grace period. The last payment before the grace period always stays |
+| `profiles` | The newest time, the last 50 devices, and the number and sum of payments on each day | 31 days, devices without a limit of time |
+
+Both belong to the engine alone. A replay keeps the same things on the heap, and a test compares the two.
+
+## Late payments
+
+A payment is late if the same customer has a younger one already.
+
+| How late | What happens |
+| --- | --- |
+| Up to 5 minutes | It is decided as if it had come in time: rules look at what was before it. Decisions that were made already stay as they are |
+| More | It is `TOO_LATE`. Rules that need the history are not asked, the history stays as it is, and the outcome is at least `REVIEW`, so a person looks at it |
+
+A payment that comes again within the history is recognised by its ID and its time.
 
 ## When something fails
 
@@ -89,7 +115,8 @@ A rule is a kind and some numbers, for example "amount" and "over 1,000 euros". 
 | A record cannot be read | It goes to the dead letters, the next one is decided |
 | A schema is unknown | The same. Whoever sent it did not use a registered one |
 | The registry is away | Schemas that are known go on working. For an unknown one the engine waits and tries again: that is not the fault of the payment, so it is not put aside |
-| The engine dies | The open transaction is discarded. Another instance goes on after the last commit |
+| The engine dies | The open transaction is discarded. After 10 seconds the others notice, read the history from Kafka and go on after the last commit |
+| The engine is stopped | It tells the others, and they go on at once |
 | Kafka is away | Payments wait at the sender. Nothing is decided and nothing is lost |
 
 ## Phases

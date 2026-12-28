@@ -25,13 +25,17 @@ public final class Schemas {
             Map.of(Topics.TRANSACTIONS, new Transaction(), Topics.DECISIONS, new Decision());
 
     static {
-        // Avro only makes objects of classes that somebody named. Ours are named here and nothing else is.
+        trustOwnClasses();
+    }
+
+    private Schemas() {}
+
+    /** Avro only makes objects of classes that somebody named. Ours are named here and nothing else is. */
+    static void trustOwnClasses() {
         ClassSecurityValidator.setGlobal(ClassSecurityValidator.composite(
                 ClassSecurityValidator.DEFAULT,
                 candidate -> candidate.getPackageName().equals(Schemas.class.getPackageName())));
     }
-
-    private Schemas() {}
 
     public static SchemaRegistryClient client(String url) {
         return new CachedSchemaRegistryClient(url, 100);

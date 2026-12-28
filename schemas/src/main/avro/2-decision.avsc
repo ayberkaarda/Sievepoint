@@ -12,6 +12,12 @@
     },
     { "name": "decidedAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
     {
+      "name": "lateness",
+      "doc": "Whether it came after younger payments of the same customer. TOO_LATE: rules that need the history were not asked",
+      "type": { "type": "enum", "name": "Lateness", "symbols": ["ON_TIME", "LATE", "TOO_LATE"] },
+      "default": "ON_TIME"
+    },
+    {
       "name": "outcome",
       "type": { "type": "enum", "name": "Outcome", "symbols": ["APPROVE", "REVIEW", "DECLINE"] }
     },
