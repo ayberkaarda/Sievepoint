@@ -66,6 +66,13 @@ sievepoint:
   cases:
     # Approved payments with this score or more are looked at as well. The stronger rules reach it alone.
     from-score: ${SIEVEPOINT_CASES_FROM_SCORE:25}
+  replay:
+    # Only in a process of its own, see the profile below.
+    worker: false
+    ask: 1s
+    threads: ${SIEVEPOINT_REPLAY_THREADS:4}
+    transactions: transactions
+    decisions: decisions
   rules:
     publish: 500ms
     # Says the newest set again, in case the topic was lost or an old message arrived late.
@@ -99,3 +106,21 @@ springdoc:
     path: /docs
   api-docs:
     path: /openapi
+
+---
+# The process that works on replays. It is the same program, but it neither copies decisions nor publishes rules.
+spring:
+  config:
+    activate:
+      on-profile: replay
+  application:
+    name: sievepoint-replay
+  kafka:
+    listener:
+      auto-startup: false
+
+sievepoint:
+  rules:
+    publisher: false
+  replay:
+    worker: true

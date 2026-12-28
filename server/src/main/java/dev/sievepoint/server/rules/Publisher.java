@@ -6,13 +6,13 @@ import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Wire;
 import dev.sievepoint.server.rules.RuleStore.RevisionRow;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
-import jakarta.annotation.PostConstruct;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.kafka.common.serialization.Serializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -23,23 +23,21 @@ import org.springframework.transaction.support.TransactionTemplate;
  * is away nor sent if the database refuses it.
  */
 @Component
+@ConditionalOnBooleanProperty(value = "sievepoint.rules.publisher", matchIfMissing = true)
 class Publisher {
 
     private static final Logger log = LoggerFactory.getLogger(Publisher.class);
 
-    private final RuleService rules;
     private final RuleStore store;
     private final TransactionTemplate transaction;
     private final KafkaTemplate<String, byte[]> kafka;
     private final Serializer<LiveRules> serializer;
 
     Publisher(
-            RuleService rules,
             RuleStore store,
             TransactionTemplate transaction,
             KafkaTemplate<String, byte[]> kafka,
             SchemaRegistryClient registry) {
-        this.rules = rules;
         this.store = store;
         this.transaction = transaction;
         this.kafka = kafka;
@@ -55,12 +53,6 @@ class Publisher {
                 log.info("Published revision {} of the rules", revision.revision());
             }
         });
-    }
-
-    /** Before the first request, so there are always rules. */
-    @PostConstruct
-    void begin() {
-        rules.begin();
     }
 
     @Scheduled(fixedDelayString = "${sievepoint.rules.repeat}", initialDelayString = "${sievepoint.rules.repeat}")

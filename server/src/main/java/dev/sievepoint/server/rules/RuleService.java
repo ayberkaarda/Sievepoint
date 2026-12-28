@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -39,9 +41,10 @@ class RuleService {
         this.store = store;
     }
 
-    /** Gives an empty installation the rules that it begins with. */
+    /** Gives an empty installation the rules that it begins with, before the first request. */
+    @EventListener(ContextRefreshedEvent.class)
     @Transactional
-    void begin() {
+    public void begin() {
         store.lockChanges();
         if (store.newest().isPresent()) {
             return;
