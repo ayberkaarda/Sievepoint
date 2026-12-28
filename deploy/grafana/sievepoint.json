@@ -14,8 +14,8 @@
   "panels": [
     {
       "id": 1,
-      "title": "Until the server has the decision, p99",
-      "description": "From the arrival of a payment in Kafka until the server has read its committed decision to copy it to the database. If the server falls behind, this grows, although others can read the decision long before. If a batch is read again it is measured again.",
+      "title": "Until the decision is in the database, p99",
+      "description": "From the arrival of a payment in Kafka until the server has copied its decision to the database. If the server falls behind, this grows, although others can read the committed decision in Kafka long before.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -276,7 +276,7 @@
     {
       "id": 6,
       "title": "How long a payment waits",
-      "description": "Decided: when the rules were asked. At the server: when the server has read the committed decision to copy it to the database. This is the commit, and the time by which the server is behind.",
+      "description": "Decided: when the rules were asked. In the database: when the server has copied the committed decision. The difference is the commit, the copy, and the time by which the server is behind.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -335,7 +335,7 @@
             "uid": "prometheus"
           },
           "expr": "histogram_quantile(0.5, sum by (le) (rate(sievepoint_decision_visible_milliseconds_bucket[1m])))",
-          "legendFormat": "at the server, p50"
+          "legendFormat": "in the database, p50"
         },
         {
           "refId": "D",
@@ -344,7 +344,7 @@
             "uid": "prometheus"
           },
           "expr": "histogram_quantile(0.99, sum by (le) (rate(sievepoint_decision_visible_milliseconds_bucket[1m])))",
-          "legendFormat": "at the server, p99"
+          "legendFormat": "in the database, p99"
         }
       ],
       "interval": "15s"
