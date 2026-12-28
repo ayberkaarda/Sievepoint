@@ -52,6 +52,23 @@
           ]
         }
       }
+    },
+    {
+      "name": "shadows",
+      "doc": "What candidates would have done. They changed nothing about the decision",
+      "default": [],
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "ShadowResult",
+          "fields": [
+            { "name": "result", "type": "RuleResult" },
+            { "name": "score", "type": "int", "doc": "With the candidate in place of the live version" },
+            { "name": "outcome", "type": "Outcome" }
+          ]
+        }
+      }
     }
   ]
 }

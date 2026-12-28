@@ -29,7 +29,8 @@ class ConditionsTest {
                                         Condition.Velocity.Measure.SUM_CENTS, 900, Duration.ofSeconds(61))),
                         new Rule("c", 1, 3, new Condition.Travel(800, 50)),
                         new Rule("d", 1, 4, new Condition.NewDevice()),
-                        new Rule("e", 1, 5, new Condition.Spending(250, 9))));
+                        new Rule("e", 1, 5, new Condition.Spending(250, 9))),
+                List.of(new Rule("a", 4, 1, new Condition.Amount(6))));
 
         assertThat(Wire.fromWire(Wire.toWire(ruleset))).isEqualTo(ruleset);
     }

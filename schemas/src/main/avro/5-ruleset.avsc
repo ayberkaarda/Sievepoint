@@ -27,6 +27,12 @@
           ]
         }
       }
+    },
+    {
+      "name": "shadows",
+      "type": { "type": "array", "items": "LiveRule" },
+      "default": [],
+      "doc": "Candidates that are asked as well and decide nothing"
     }
   ]
 }

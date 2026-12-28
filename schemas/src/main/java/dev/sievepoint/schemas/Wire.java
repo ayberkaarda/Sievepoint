@@ -6,6 +6,7 @@ import dev.sievepoint.domain.Place;
 import dev.sievepoint.domain.Rule;
 import dev.sievepoint.domain.Ruleset;
 import java.time.Instant;
+import java.util.List;
 
 /** Between the classes that Avro makes and the ones that the rules use. */
 public final class Wire {
@@ -60,6 +61,12 @@ public final class Wire {
                 .setScore(decision.score())
                 .setRevision(decision.revision())
                 .setResults(decision.results().stream().map(Wire::toWire).toList())
+                .setShadows(decision.shadows().stream()
+                        .map(shadow -> new ShadowResult(
+                                toWire(shadow.result()),
+                                shadow.score(),
+                                Outcome.valueOf(shadow.outcome().name())))
+                        .toList())
                 .build();
     }
 
@@ -68,14 +75,19 @@ public final class Wire {
                 ruleset.revision(),
                 ruleset.limits().review(),
                 ruleset.limits().decline(),
-                ruleset.rules().stream()
-                        .map(rule -> new LiveRule(
-                                rule.id(),
-                                rule.version(),
-                                rule.points(),
-                                Conditions.kind(rule.condition()).name(),
-                                Conditions.parameters(rule.condition())))
-                        .toList());
+                toWire(ruleset.rules()),
+                toWire(ruleset.shadows()));
+    }
+
+    private static List<LiveRule> toWire(List<Rule> rules) {
+        return rules.stream()
+                .map(rule -> new LiveRule(
+                        rule.id(),
+                        rule.version(),
+                        rule.points(),
+                        Conditions.kind(rule.condition()).name(),
+                        Conditions.parameters(rule.condition())))
+                .toList();
     }
 
     /**
@@ -87,13 +99,18 @@ public final class Wire {
         return new Ruleset(
                 live.getRevision(),
                 new Limits(live.getReviewFrom(), live.getDeclineFrom()),
-                live.getRules().stream()
-                        .map(rule -> new Rule(
-                                rule.getRuleId(),
-                                rule.getVersion(),
-                                rule.getPoints(),
-                                Conditions.of(rule.getKind(), rule.getParameters())))
-                        .toList());
+                fromWire(live.getRules()),
+                fromWire(live.getShadows()));
+    }
+
+    private static List<Rule> fromWire(List<LiveRule> rules) {
+        return rules.stream()
+                .map(rule -> new Rule(
+                        rule.getRuleId(),
+                        rule.getVersion(),
+                        rule.getPoints(),
+                        Conditions.of(rule.getKind(), rule.getParameters())))
+                .toList();
     }
 
     private static RuleResult toWire(dev.sievepoint.domain.RuleResult result) {

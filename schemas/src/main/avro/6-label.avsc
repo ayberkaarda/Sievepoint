@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "FraudLabel",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "The truth about a payment, as it becomes known later. Only fraud has one. The engine never reads it.",
+  "fields": [
+    { "name": "transactionId", "type": "string" },
+    { "name": "pattern", "type": "string", "doc": "What kind of fraud it was" }
+  ]
+}

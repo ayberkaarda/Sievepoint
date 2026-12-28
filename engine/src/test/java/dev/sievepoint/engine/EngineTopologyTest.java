@@ -245,9 +245,24 @@ class EngineTopologyTest {
     @Test
     void rulesThatThisVersionDoesNotKnowDoNotStopIt() {
         next(1);
-        publish(new LiveRules(2L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of()))));
+        publish(new LiveRules(2L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of())), List.of()));
         assertThat(next(2).getRevision()).isEqualTo(1);
         publish(new Ruleset(3, Limits.DEFAULT, List.of()));
         assertThat(next(3).getRevision()).isEqualTo(3);
+    }
+
+    @Test
+    void aShadowIsWrittenNextToTheDecision() {
+        publish(new Ruleset(
+                2, Limits.DEFAULT, List.of(), List.of(new Rule("amount", 9, 70, new Condition.Amount(49_99)))));
+
+        Decision decision = next(1);
+
+        assertThat(decision.getOutcome()).isEqualTo(Outcome.APPROVE);
+        assertThat(decision.getShadows()).singleElement().satisfies(shadow -> {
+            assertThat(shadow.getResult().getVersion()).isEqualTo(9);
+            assertThat(shadow.getScore()).isEqualTo(70);
+            assertThat(shadow.getOutcome()).isEqualTo(Outcome.DECLINE);
+        });
     }
 }

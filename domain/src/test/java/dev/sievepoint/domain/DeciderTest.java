@@ -65,4 +65,29 @@ class DeciderTest {
     void onlyOneVersionOfARuleIsLive() {
         assertThatThrownBy(() -> live(over("a", 1, 10), over("a", 2, 10))).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void aShadowSaysWhatWouldHaveBeenAndChangesNothing() {
+        Rule live = new Rule("amount", 1, 45, new Condition.Amount(100));
+        Rule candidate = new Rule("amount", 2, 80, new Condition.Amount(200));
+        Rule newcomer = new Rule("other", 1, 30, new Condition.Amount(50));
+        Ruleset plain = new Ruleset(7, Limits.DEFAULT, List.of(live));
+        Ruleset watched = new Ruleset(7, Limits.DEFAULT, List.of(live), List.of(candidate, newcomer));
+
+        Decision decision = decide(Payments.of(150), watched);
+
+        assertThat(decision.outcome()).isEqualTo(Outcome.REVIEW);
+        assertThat(decision.score()).isEqualTo(45);
+        assertThat(decision.results()).isEqualTo(decide(Payments.of(150), plain).results());
+        // The candidate takes the place of the live version, and the newcomer joins it.
+        assertThat(decision.shadows()).extracting(Shadow::score).containsExactly(0, 75);
+        assertThat(decision.shadows()).extracting(Shadow::outcome).containsExactly(Outcome.APPROVE, Outcome.DECLINE);
+    }
+
+    @Test
+    void aVersionIsLiveOrInShadow() {
+        Rule rule = new Rule("amount", 1, 45, new Condition.Amount(100));
+        assertThatThrownBy(() -> new Ruleset(1, Limits.DEFAULT, List.of(rule), List.of(rule)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

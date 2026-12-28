@@ -17,6 +17,9 @@ public final class Topics {
 
     public static final String LIVE = "live";
 
+    /** Which payments were fraud. The engine does not read it. */
+    public static final String LABELS = "labels";
+
     /** The consumer group of the engine, and the beginning of the names of its internal topics. */
     public static final String ENGINE_GROUP = "sievepoint-engine";
 
