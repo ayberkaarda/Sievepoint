@@ -1,6 +1,18 @@
 package dev.sievepoint.engine;
 
+import dev.sievepoint.domain.Ruleset;
+import dev.sievepoint.schemas.LiveRules;
+import dev.sievepoint.schemas.Schemas;
+import dev.sievepoint.schemas.Topics;
+import dev.sievepoint.schemas.Wire;
+import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Duration;
+import java.util.Map;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -34,12 +46,28 @@ final class Infrastructure {
             Setup.run(kafka(), registry(), (short) 1);
             // Harmless to run again, as every deployment does.
             Setup.run(kafka(), registry(), (short) 1);
+            publish(Ruleset.initial());
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
 
     private Infrastructure() {}
+
+    /** What the server does. */
+    static void publish(Ruleset ruleset) {
+        try (SchemaRegistryClient registry = Schemas.client(registry());
+                KafkaProducer<String, byte[]> producer = new KafkaProducer<>(
+                        Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka()),
+                        new StringSerializer(),
+                        new ByteArraySerializer())) {
+            byte[] value = Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, Wire.toWire(ruleset));
+            var _ = producer.send(new ProducerRecord<>(Topics.RULESETS, Topics.LIVE, value))
+                    .get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     static String kafka() {
         return KAFKA.getBootstrapServers();

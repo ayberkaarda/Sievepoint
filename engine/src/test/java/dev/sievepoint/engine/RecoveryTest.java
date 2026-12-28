@@ -6,7 +6,6 @@ import static org.awaitility.Awaitility.await;
 
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Place;
-import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.RuleResult;
 import dev.sievepoint.schemas.Schemas;
@@ -101,8 +100,7 @@ class RecoveryTest {
         Properties settings = EngineConfiguration.settings(new EngineProperties(
                 Infrastructure.kafka(), Infrastructure.registry(), disk.toString(), 1, 0, 1, Duration.ofMillis(50)));
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "recovery");
-        KafkaStreams streams =
-                new KafkaStreams(EngineTopology.create(registry, Ruleset.initial(), Clock.systemUTC()), settings);
+        KafkaStreams streams = new KafkaStreams(EngineTopology.create(registry, Clock.systemUTC()), settings);
         streams.start();
         return streams;
     }

@@ -5,14 +5,19 @@ import static dev.sievepoint.engine.Transactions.payment;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.sievepoint.domain.Condition;
 import dev.sievepoint.domain.Decider;
 import dev.sievepoint.domain.HeapMemory;
+import dev.sievepoint.domain.Limits;
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Place;
+import dev.sievepoint.domain.Rule;
 import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.Lateness;
+import dev.sievepoint.schemas.LiveRule;
+import dev.sievepoint.schemas.LiveRules;
 import dev.sievepoint.schemas.Outcome;
 import dev.sievepoint.schemas.RuleStatus;
 import dev.sievepoint.schemas.Schemas;
@@ -25,6 +30,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
@@ -47,6 +53,7 @@ class EngineTopologyTest {
     private final MockSchemaRegistryClient registry = new MockSchemaRegistryClient();
     private TopologyTestDriver driver;
     private TestInputTopic<String, byte[]> transactions;
+    private TestInputTopic<String, byte[]> rulesets;
     private TestOutputTopic<String, Decision> decisions;
     private TestOutputTopic<byte[], byte[]> deadLetters;
 
@@ -56,9 +63,11 @@ class EngineTopologyTest {
         Properties settings = new Properties();
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "test");
         settings.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "nowhere:9092");
-        driver = new TopologyTestDriver(
-                EngineTopology.create(registry, Ruleset.initial(), Clock.fixed(DECIDED, ZoneOffset.UTC)), settings);
+        driver =
+                new TopologyTestDriver(EngineTopology.create(registry, Clock.fixed(DECIDED, ZoneOffset.UTC)), settings);
         transactions = driver.createInputTopic(Topics.TRANSACTIONS, new StringSerializer(), new ByteArraySerializer());
+        rulesets = driver.createInputTopic(Topics.RULESETS, new StringSerializer(), new ByteArraySerializer());
+        publish(Ruleset.initial());
         decisions = driver.createOutputTopic(
                 Topics.DECISIONS, new StringDeserializer(), Schemas.<Decision>deserializer(registry));
         deadLetters =
@@ -68,6 +77,20 @@ class EngineTopologyTest {
     @AfterEach
     void stop() {
         driver.close();
+    }
+
+    private void publish(Ruleset ruleset) {
+        publish(Wire.toWire(ruleset));
+    }
+
+    private void publish(LiveRules rules) {
+        rulesets.pipeInput(Topics.LIVE, Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, rules));
+    }
+
+    /** What the next payment of a new customer gets. */
+    private Decision next(int number) {
+        transactions.pipeInput("CUS-" + number, bytes(payment("TXN-" + number, "CUS-" + number, 50_00)), NOON);
+        return decisions.readValue();
     }
 
     private byte[] bytes(Payment payment) {
@@ -195,5 +218,36 @@ class EngineTopologyTest {
         assertThat(decisions.readValuesToList()).isEqualTo(decided);
         assertThat(decided).extracting(Decision::getLateness).contains(Lateness.LATE, Lateness.TOO_LATE);
         assertThat(decided).extracting(Decision::getOutcome).contains(Outcome.values());
+    }
+
+    @Test
+    void newRulesCountFromTheNextPayment() {
+        assertThat(next(1).getRevision()).isEqualTo(1);
+
+        publish(new Ruleset(2, new Limits(10, 20), List.of(new Rule("amount", 2, 20, new Condition.Amount(1)))));
+
+        Decision decision = next(2);
+        assertThat(decision.getRevision()).isEqualTo(2);
+        assertThat(decision.getOutcome()).isEqualTo(Outcome.DECLINE);
+        assertThat(decision.getResults())
+                .singleElement()
+                .satisfies(result -> assertThat(result.getVersion()).isEqualTo(2));
+    }
+
+    @Test
+    void anOldRevisionThatComesLateIsIgnored() {
+        publish(new Ruleset(3, Limits.DEFAULT, List.of()));
+        assertThat(next(1).getRevision()).isEqualTo(3);
+        publish(new Ruleset(2, Limits.DEFAULT, List.of()));
+        assertThat(next(2).getRevision()).isEqualTo(3);
+    }
+
+    @Test
+    void rulesThatThisVersionDoesNotKnowDoNotStopIt() {
+        next(1);
+        publish(new LiveRules(2L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of()))));
+        assertThat(next(2).getRevision()).isEqualTo(1);
+        publish(new Ruleset(3, Limits.DEFAULT, List.of()));
+        assertThat(next(3).getRevision()).isEqualTo(3);
     }
 }

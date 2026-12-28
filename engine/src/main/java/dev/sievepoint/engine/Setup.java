@@ -40,7 +40,10 @@ final class Setup {
             List<NewTopic> topics = List.of(
                     topic(Topics.TRANSACTIONS, PARTITIONS, replication),
                     topic(Topics.DECISIONS, PARTITIONS, replication),
-                    topic(Topics.DEAD_LETTERS, 1, replication));
+                    topic(Topics.DEAD_LETTERS, 1, replication),
+                    // Only the newest set matters, and it has to stay for as long as it is live.
+                    new NewTopic(Topics.RULESETS, 1, replication)
+                            .configs(Map.of(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_COMPACT)));
             for (NewTopic topic : topics) {
                 create(admin, topic);
             }
