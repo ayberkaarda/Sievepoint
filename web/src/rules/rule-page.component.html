@@ -1,0 +1,66 @@
+<main id="main" class="page" tabindex="-1">
+  @if (missing()) {
+    <h1 class="lead">There is no such rule.</h1>
+    <p class="more">Nobody has made a rule {{ id() }}.</p>
+    <p class="next"><a spButton="secondary" routerLink="/rules">Look at all rules</a></p>
+  } @else if (rule(); as rule) {
+    <p class="path"><a routerLink="/rules">All rules</a></p>
+    <h1
+      class="lead"
+      [class.steady]="add() === undefined && candidate()?.status === 'SHADOW'"
+      aria-live="polite"
+    >
+      {{ head() }}
+    </h1>
+    <p class="intro">{{ intro() }}</p>
+    @if (add() !== undefined) {
+      @if (session.admin()) {
+        <sp-version-form [rule]="rule" (saved)="saved($event)" (cancelled)="cancelled()" />
+      } @else {
+        <p class="more">This key may look at rules but not change them.</p>
+      }
+    } @else if (candidate()) {
+      @if (compared(); as compared) {
+        @if (compared.payments > 0) {
+          <sp-comparison
+            [compared]="compared"
+            [kind]="rule.kind"
+            [examples]="comparison.value()?.examples ?? []"
+          />
+        }
+      } @else {
+        <sp-loading what="The comparison" [trouble]="comparison.trouble()" (again)="comparison.refresh()" />
+      }
+    }
+  } @else {
+    <sp-loading what="The rule" [trouble]="both.trouble()" (again)="both.refresh()" />
+  }
+</main>
+
+<section class="panel" [attr.aria-label]="'Versions of ' + name()">
+  <div class="panel-head">
+    <h2>{{ name() }}</h2>
+    <sp-freshness [trouble]="both.trouble()" />
+  </div>
+  @if (rule(); as rule) {
+    @if (news(); as news) {
+      <sp-note #news [kind]="news.kind" [head]="news.head">{{ news.text }}</sp-note>
+    } @else {
+      <sp-note [head]="state().head">{{ state().text }}</sp-note>
+    }
+    @if (session.admin() && add() === undefined) {
+      <p class="new"><a spButton="calm" [routerLink]="['/rules', id(), 'new']">Make another version</a></p>
+    }
+    <sp-version-list
+      [rule]="rule"
+      [changing]="session.admin() && add() === undefined"
+      (chosen)="ask($event)"
+    />
+    <p class="foot">A change reaches every engine within about a second.</p>
+  }
+  <sp-who />
+</section>
+
+@if (asked(); as asked) {
+  <sp-confirm [question]="asked.question" [busy]="busy()" (yes)="change()" (no)="keep()" />
+}
