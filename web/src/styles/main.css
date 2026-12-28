@@ -1,0 +1,11 @@
+/* One stylesheet for everything: styles of components would be added while the page runs, and the Content Security
+   Policy does not allow that (docs/adr/0015). */
+@import '@fontsource-variable/familjen-grotesk';
+@import '@fontsource-variable/red-hat-mono';
+@import './base.css';
+@import './frame.css';
+@import './reasons.css';
+@import './panel.css';
+@import './forms.css';
+@import './dialog.css';
+@import './comparison.css';

@@ -1,0 +1,282 @@
+.panel {
+  --inset: 16px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 var(--inset) 20px;
+  font-size: 17px;
+}
+
+.panel h2 {
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.freshness {
+  flex: none;
+  color: var(--slate);
+}
+
+.freshness.old {
+  color: var(--bad-text);
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0 8px;
+  padding: 0 var(--inset);
+  font-size: 16px;
+}
+
+.filters nav {
+  display: flex;
+  margin-left: -13px;
+}
+
+.filters a {
+  display: flex;
+  align-items: center;
+  padding: 0 13px;
+  min-height: 44px;
+  color: var(--slate);
+  text-decoration: none;
+}
+
+.filters .here {
+  color: var(--graphite);
+  font-weight: 600;
+}
+
+.fresh .link {
+  min-height: 44px;
+}
+
+.row {
+  display: block;
+  min-height: 72px;
+  padding: 11px var(--inset) 12px;
+  border-radius: 6px;
+  color: var(--graphite);
+  text-decoration: none;
+}
+
+.row.on {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--graphite);
+}
+
+.first,
+.second {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.first {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.row .first span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.second {
+  margin-top: 1px;
+  color: var(--slate);
+  font-size: 16px;
+}
+
+.place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcome {
+  flex: none;
+  color: var(--graphite);
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pager span {
+  color: var(--slate);
+  font-size: 16px;
+  text-align: center;
+}
+
+.pager .button {
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 17px;
+}
+
+.pager .button:disabled {
+  background: none;
+}
+
+.nothing {
+  padding: 0 var(--inset);
+  color: var(--slate);
+}
+
+.foot {
+  margin: 20px var(--inset) 0;
+  color: var(--slate);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.new {
+  margin: 10px 0 14px;
+}
+
+.new .button {
+  width: 100%;
+  min-height: 48px;
+  font-size: 17px;
+}
+
+/* The versions of a rule */
+.versions {
+  margin-top: 14px;
+}
+
+.versions > li {
+  padding: 13px var(--inset) 15px;
+  border-radius: 6px;
+}
+
+.versions > .live {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--graphite);
+}
+
+.what {
+  margin-top: 4px;
+  font-size: 17px;
+}
+
+.when {
+  margin-top: 3px;
+  color: var(--slate);
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+
+.do:empty {
+  display: none;
+}
+
+.do .button {
+  min-height: 50px;
+  margin-top: 12px;
+  padding: 0 20px;
+  font-size: 17px;
+}
+
+.do .link {
+  min-height: 44px;
+  margin-top: 12px;
+  font-size: 16px;
+}
+
+.do:not(:has(.button)) {
+  margin: -5px 0 -10px;
+}
+
+/* The three bands in words */
+.limits {
+  padding: 0 var(--inset);
+}
+
+.limits div {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--bar);
+}
+
+.limits dt {
+  font-weight: 600;
+}
+
+.panel .second-head {
+  margin: 34px var(--inset) 6px;
+}
+
+.changes-list {
+  padding: 0 var(--inset);
+}
+
+.changes-list li {
+  padding: 9px 0;
+  font-size: 17px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    color: var(--graphite);
+  }
+
+  .row:not(.on):hover {
+    background: var(--fog-dark);
+  }
+}
+
+@media (max-width: 939px) {
+  .panel {
+    --inset: 12px;
+  }
+
+  .panel-head {
+    padding: 0 var(--inset) 14px;
+  }
+
+  .panel-head h2 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+
+  .filters {
+    margin: 0 0 4px;
+  }
+
+  .row {
+    min-height: 68px;
+    padding: 10px var(--inset) 11px;
+  }
+
+  .first {
+    font-size: 18px;
+  }
+
+  .second {
+    font-size: 15px;
+  }
+}

@@ -1,0 +1,194 @@
+.title {
+  margin-top: 50px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.right {
+  max-width: 46em;
+  margin-top: 10px;
+  font-size: 21px;
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+.labels {
+  max-width: 66ch;
+  margin-top: 14px;
+  color: var(--slate);
+  font-size: 17px;
+}
+
+.square {
+  width: 100%;
+  max-width: 640px;
+  margin-top: 26px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.square th {
+  padding: 10px 16px 10px 0;
+  color: var(--slate);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.square thead th {
+  padding: 0 16px 8px;
+}
+
+.square thead tr {
+  border-bottom: 2px solid var(--graphite);
+}
+
+.square tbody tr {
+  border-bottom: 1px solid var(--line);
+}
+
+.square tbody td {
+  width: 35%;
+  padding: 12px 16px;
+}
+
+/* Where they disagree is what the question is about. */
+.square .differ {
+  background: var(--fog);
+}
+
+.square strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.square td span {
+  color: var(--slate);
+  font-size: 16px;
+}
+
+.more-examples {
+  display: none;
+}
+
+.examples {
+  margin-top: 30px;
+  overflow-x: auto;
+}
+
+.examples table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 17px;
+  text-align: left;
+}
+
+.examples thead th {
+  padding: 0 14px 8px 0;
+  border-bottom: 2px solid var(--graphite);
+  color: var(--slate);
+  font-weight: 400;
+}
+
+.examples tbody th,
+.examples td {
+  padding: 11px 14px 11px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+
+.examples tbody th {
+  white-space: nowrap;
+}
+
+.examples .number {
+  padding-right: 28px;
+  text-align: right;
+}
+
+.examples tbody a {
+  display: inline-block;
+  margin: -8px 0;
+  padding: 8px 0;
+}
+
+.digests {
+  margin-top: 22px;
+  color: var(--slate);
+  font-size: 17px;
+}
+
+.digests dd {
+  margin: 2px 0 10px;
+  color: var(--graphite);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .title {
+    margin-top: 30px;
+    font-size: 22px;
+    letter-spacing: -0.008em;
+  }
+
+  .right {
+    margin-top: 8px;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+
+  .labels {
+    font-size: 15px;
+  }
+
+  .square {
+    margin-top: 18px;
+  }
+
+  .square th {
+    font-size: 15px;
+  }
+
+  .square thead th {
+    padding: 0 10px 6px;
+  }
+
+  .square tbody td {
+    padding: 9px 10px;
+  }
+
+  .square strong {
+    font-size: 18px;
+  }
+
+  .square td span {
+    font-size: 15px;
+  }
+
+  .more-examples {
+    display: flex;
+    width: 100%;
+    margin-top: 16px;
+  }
+
+  .examples {
+    margin-top: 16px;
+  }
+
+  .examples:not(.open) {
+    display: none;
+  }
+
+  .digests,
+  .digests dd {
+    font-size: 15px;
+  }
+}
