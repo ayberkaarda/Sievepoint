@@ -74,27 +74,37 @@ class CaseStore {
         this.json = json;
     }
 
+    /** Opens a case for each decision. An alert can have opened one before. */
     void open(List<Decision> decisions) {
-        openAll(decisions.stream()
-                .map(decision -> row(
-                        decision.getTransaction().getId(),
-                        decision.getTransaction().getOccurredAt()))
-                .toList());
+        openAll(
+                decisions.stream()
+                        .map(Decision::getTransaction)
+                        .map(payment -> row(payment.getId(), payment.getCustomerId(), payment.getOccurredAt()))
+                        .toList(),
+                """
+                do update set customer_id = excluded.customer_id, occurred_at = excluded.occurred_at
+                 where fraud_case.customer_id <> excluded.customer_id
+                """);
     }
 
     void add(List<Alert> alerts) {
-        openAll(alerts.stream()
-                .map(alert -> row(alert.getTransactionId(), alert.getOccurredAt()))
-                .toList());
+        openAll(
+                alerts.stream()
+                        .map(alert -> row(alert.getTransactionId(), alert.getCustomerId(), alert.getOccurredAt()))
+                        .toList(),
+                "do nothing");
         jdbc.sql("""
-                        insert into alert select * from jsonb_populate_recordset(null::alert, :rows::jsonb)
-                        on conflict (transaction_id, rule_id) do nothing
+                        insert into alert
+                        select a.* from jsonb_populate_recordset(null::alert, :rows::jsonb) a
+                          join fraud_case using (transaction_id)
+                        on conflict do nothing
                         """)
                 .param(
                         "rows",
                         json.writeValueAsString(alerts.stream()
                                 .map(alert -> Map.ofEntries(
                                         entry("transaction_id", alert.getTransactionId()),
+                                        entry("customer_id", alert.getCustomerId()),
                                         entry("rule_id", alert.getResult().getRuleId()),
                                         entry("version", alert.getResult().getVersion()),
                                         entry("revision", alert.getRevision()),
@@ -103,19 +113,27 @@ class CaseStore {
                 .update();
     }
 
-    private static Map<String, String> row(String transaction, Instant at) {
-        return Map.of("transaction_id", transaction, "occurred_at", at.toString());
+    private static Map<String, String> row(String transaction, String customer, Instant at) {
+        return Map.of("transaction_id", transaction, "customer_id", customer, "occurred_at", at.toString());
     }
 
-    /** A payment can have a case already, because of an alert or because the batch comes again. */
-    private void openAll(List<Map<String, String>> rows) {
+    /**
+     * Leaves out payments whose ID belongs to the decision of another customer.
+     *
+     * @param otherwise what happens if there is a case already, because of an alert or because the batch comes again
+     */
+    private void openAll(List<Map<String, String>> rows, String otherwise) {
         jdbc.sql("""
-                        insert into fraud_case (transaction_id, occurred_at)
-                        select transaction_id, occurred_at
-                          from jsonb_populate_recordset(null::fraud_case, :rows::jsonb)
+                        insert into fraud_case (transaction_id, customer_id, occurred_at)
+                        select distinct on (transaction_id) r.transaction_id, r.customer_id, r.occurred_at
+                          from jsonb_populate_recordset(null::fraud_case, :rows::jsonb) r
+                         where not exists (select from decision d where d.transaction_id = r.transaction_id
+                                                                    and d.customer_id <> r.customer_id)
                          order by transaction_id
-                        on conflict (transaction_id) do nothing
-                        """).param("rows", json.writeValueAsString(rows)).update();
+                        on conflict (transaction_id) %s
+                        """.formatted(otherwise))
+                .param("rows", json.writeValueAsString(rows))
+                .update();
     }
 
     /** Newest first. A case whose decision has not arrived yet is left out for a moment. */
@@ -126,13 +144,14 @@ class CaseStore {
             case ALL -> "true";
         };
         return jdbc.sql("""
-                        select c.transaction_id, c.occurred_at, c.verdict, c.version, d.amount_cents, d.customer_id,
+                        select c.transaction_id, c.occurred_at, c.verdict, c.version, d.amount_cents, customer_id,
                                d.city, d.outcome, d.score,
                                array(select r->>'ruleId' from jsonb_array_elements(d.results) r
                                       where r->>'status' = 'MATCHED'
                                       union select rule_id from alert a where a.transaction_id = c.transaction_id
+                                                                         and a.customer_id = c.customer_id
                                       order by 1) as matched
-                          from fraud_case c join decision d using (transaction_id)
+                          from fraud_case c join decision d using (transaction_id, customer_id)
                          where %s and (:at::timestamptz is null
                                        or (c.occurred_at, c.transaction_id) < (:at::timestamptz, :id))
                          order by c.occurred_at desc, c.transaction_id desc limit :limit
@@ -155,9 +174,10 @@ class CaseStore {
     }
 
     long open() {
-        return jdbc.sql("select count(*) from fraud_case where verdict is null")
-                .query(Long.class)
-                .single();
+        return jdbc.sql("""
+                        select count(*) from fraud_case join decision using (transaction_id, customer_id)
+                         where verdict is null
+                        """).query(Long.class).single();
     }
 
     Optional<Marking> find(String transaction) {
@@ -220,8 +240,11 @@ class CaseStore {
     }
 
     List<AlertView> alerts(String transaction) {
-        return jdbc.sql(
-                        "select rule_id, version, revision, facts from alert where transaction_id = :id order by rule_id")
+        return jdbc.sql("""
+                        select rule_id, a.version, revision, facts
+                          from alert a join fraud_case using (transaction_id, customer_id)
+                         where transaction_id = :id order by rule_id
+                        """)
                 .param("id", transaction)
                 .query((rs, _) -> new AlertView(
                         rs.getString("rule_id"),

@@ -20,12 +20,16 @@ import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.Deserializer;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /** Copies decisions, and what turned out to be fraud, from Kafka to the database. */
 @Component
 class DecisionListener {
+
+    private static final Logger log = LoggerFactory.getLogger(DecisionListener.class);
 
     private final DecisionService service;
     private final Deserializer<Decision> deserializer;
@@ -40,7 +44,7 @@ class DecisionListener {
         this.labels = Schemas.deserializer(registry);
         this.propagator = propagator;
         this.visible = Timer.builder("sievepoint.decision.visible")
-                .description("From the arrival of a payment in Kafka until its committed decision can be read")
+                .description("From the arrival of a payment in Kafka until its decision is in the database")
                 .publishPercentileHistogram()
                 .minimumExpectedValue(Duration.ofMillis(1))
                 .maximumExpectedValue(Duration.ofMinutes(1))
@@ -56,26 +60,34 @@ class DecisionListener {
     void store(List<ConsumerRecord<String, byte[]>> messages) {
         List<Decision> decisions = new ArrayList<>(messages.size());
         List<Span> spans = new ArrayList<>();
-        Instant now = Instant.now();
         for (ConsumerRecord<String, byte[]> message : messages) {
-            Decision decision = deserializer.deserialize(message.topic(), message.value());
-            decisions.add(decision);
-            visible.record(Duration.between(decision.getReceivedAt(), now));
+            decisions.add(deserializer.deserialize(message.topic(), message.value()));
             // The engine only sends it for payments that are traced.
             if (message.headers().lastHeader("traceparent") != null) {
-                spans.add(propagator
+                quietly(() -> spans.add(propagator
                         .extract(message.headers(), DecisionListener::header)
                         .name("store decision")
-                        .start());
+                        .start()));
             }
         }
         try {
             service.add(decisions);
         } catch (RuntimeException e) {
-            spans.forEach(span -> span.error(e));
+            spans.forEach(span -> quietly(() -> span.error(e)));
             throw e;
         } finally {
-            spans.forEach(Span::end);
+            spans.forEach(span -> quietly(span::end));
+        }
+        Instant now = Instant.now();
+        decisions.forEach(decision -> quietly(() -> visible.record(Duration.between(decision.getReceivedAt(), now))));
+    }
+
+    /** Whatever happens to a number or a trace, the decisions are stored. */
+    private static void quietly(Runnable watching) {
+        try {
+            watching.run();
+        } catch (RuntimeException e) {
+            log.warn("Could not write down what happened: {}", e.toString());
         }
     }
 

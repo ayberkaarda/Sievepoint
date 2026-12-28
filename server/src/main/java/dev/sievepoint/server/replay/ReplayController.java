@@ -6,6 +6,7 @@ import dev.sievepoint.server.access.Caller;
 import dev.sievepoint.server.replay.ReplayStore.ReplayRow;
 import dev.sievepoint.server.rules.RuleBook;
 import dev.sievepoint.server.web.ApiException;
+import dev.sievepoint.server.web.Times;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -81,6 +82,9 @@ class ReplayController {
 
     /** As exact as the database is, or two times that differ here could be the same there. */
     private static @Nullable Instant micros(@Nullable Instant at) {
+        if (at != null && !Times.isPossible(at)) {
+            throw invalid("A time must be in the years 1 to 9999.");
+        }
         return at == null ? null : at.truncatedTo(ChronoUnit.MICROS);
     }
 

@@ -1,20 +1,43 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type APIRequestContext, expect, type Page } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page } from '@playwright/test';
+import { CONSOLE } from './address';
 
+/** It must not get into the report: not with a trace, not with a step that names it, not with a failed comparison. */
 export const KEY = process.env['SIEVEPOINT_ADMIN_KEY'] ?? 'demo-admin-key-change-me-0123456789';
+
+/** Puts a key where the console looks for it. A page or a frame from elsewhere does not get it. */
+export async function signIn(page: Page, key = KEY) {
+  await page.addInitScript(
+    ([origin, value]) => {
+      if (location.origin === origin) sessionStorage.setItem('sievepoint.key', value);
+    },
+    [new URL(CONSOLE).origin, key] as const,
+  );
+}
+
+/**
+ * Sends a key with the form of a field. The step of fill() would show it in the report, and so would the description of
+ * the page that a failed test leaves there, so the field is empty again at once.
+ */
+export async function send(field: Locator, key: string) {
+  await field.evaluate((input: HTMLInputElement, value) => {
+    input.value = value;
+    input.form?.requestSubmit();
+    input.value = '';
+  }, key);
+}
 
 /** Opens a page for somebody who has signed in, and waits until it is there. */
 export async function open(page: Page, path: string, key = KEY) {
-  await page.addInitScript((value) => {
-    sessionStorage.setItem('sievepoint.key', value);
-  }, key);
+  await signIn(page, key);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
 export async function call<T>(request: APIRequestContext, method: string, path: string, data?: object) {
   const headers = { Authorization: `Bearer ${KEY}` };
-  const response = await request.fetch(path, { method, headers, data });
+  // The key goes to the console and not to where an answer may point.
+  const response = await request.fetch(path, { method, headers, data, maxRedirects: 0 });
   expect(response.ok(), `${method} ${path}: ${response.status()}`).toBe(true);
   return (response.status() === 204 ? undefined : await response.json()) as T;
 }
@@ -33,7 +56,10 @@ export async function withKey(
     await work(key);
   } finally {
     // It may be gone already, if that is what the test is about.
-    await request.delete(`/v1/keys/${key.id}`, { headers: { Authorization: `Bearer ${KEY}` } });
+    await request.delete(`/v1/keys/${key.id}`, {
+      headers: { Authorization: `Bearer ${KEY}` },
+      maxRedirects: 0,
+    });
   }
 }
 

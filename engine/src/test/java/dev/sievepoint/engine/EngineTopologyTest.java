@@ -62,6 +62,8 @@ import org.junit.jupiter.api.Test;
 class EngineTopologyTest {
 
     private static final Instant DECIDED = NOON.plusSeconds(5);
+    private static final List<LiveRule> SHARED =
+            Wire.toWire(List.of(new Rule("shared-device", 1, 25, new Condition.SharedDevice(4, Duration.ofHours(24)))));
 
     private final MockSchemaRegistryClient registry = new MockSchemaRegistryClient();
     private TopologyTestDriver driver;
@@ -361,8 +363,9 @@ class EngineTopologyTest {
         assertThat(asked[0]).isPositive();
         assertThat(next(2).getRevision()).isEqualTo(1);
 
+        // The server only repeats the newest one. If that is not for this engine, the one before counts at last.
         silent[0] = false;
-        rulesets.pipeInput("2", value);
+        publish(new LiveRules(3L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of())), List.of()));
         assertThat(next(3).getRevision()).isEqualTo(2);
     }
 
@@ -374,31 +377,57 @@ class EngineTopologyTest {
             next(number);
         }
         publish(new Ruleset(2, Limits.DEFAULT, List.of()));
-        // An engine decided about this one when the rule was still live.
+        // An engine decided about this one when the rule was still live. The next one was decided without it, and the
+        // last one by an engine that knows more than this one.
         TestInputTopic<String, DeviceSighting> sightings = driver.createInputTopic(
                 Topics.SIGHTINGS, new StringSerializer(), Schemas.<DeviceSighting>serializer(registry));
-        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-X", "CUS-X", 1L));
-        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-Y", "CUS-Y", 2L));
+        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-X", "CUS-X", 1L, SHARED));
+        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-Y", "CUS-Y", 2L, List.of()));
+        List<LiveRule> unknown = List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of()));
+        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-Z", "CUS-Z", 7L, unknown));
         assertThat(alerts.readValuesToList())
                 .singleElement()
                 .satisfies(alert -> assertThat(alert.getTransactionId()).isEqualTo("TXN-X"));
     }
 
     @Test
+    void customersWithTheSameIdAreDifferentOnTheirDevice() {
+        TestOutputTopic<String, Alert> alerts = driver.createOutputTopic(
+                Topics.ALERTS, new StringDeserializer(), Schemas.<Alert>deserializer(registry));
+        for (int number = 1; number <= 4; number++) {
+            transactions.pipeInput("CUS-" + number, bytes(payment("TXN-1", "CUS-" + number, 50_00)), NOON);
+        }
+        assertThat(alerts.readValuesToList())
+                .singleElement()
+                .satisfies(alert -> assertThat(alert.getCustomerId()).isEqualTo("CUS-4"));
+    }
+
+    @Test
     void devicesThatNobodyUsesAnyMoreAreForgotten() {
         TestInputTopic<String, DeviceSighting> sightings = driver.createInputTopic(
                 Topics.SIGHTINGS, new StringSerializer(), Schemas.<DeviceSighting>serializer(registry));
-        for (int hour = 0; hour < 30; hour++) {
-            Instant at = NOON.plus(Duration.ofHours(hour));
-            sightings.pipeInput("DEV-" + hour, new DeviceSighting("DEV-" + hour, at, "TXN-" + hour, "CUS-1", 1L));
+        // More than one part of the sweep.
+        for (int minute = 0; minute < 30 * 60; minute++) {
+            Instant at = NOON.plus(Duration.ofMinutes(minute));
+            sightings.pipeInput(
+                    "DEV-" + minute,
+                    new DeviceSighting("DEV-" + minute, at, "TXN-" + minute, "CUS-1", 1L, List.of()),
+                    Instant.now());
         }
+        // They came just now. Another partition can be behind and still bring what belongs to them.
         driver.advanceWallClockTime(WatchDevices.SWEEP);
+        assertThat(devices()).isEqualTo(30 * 60);
+        driver.advanceWallClockTime(Duration.ofDays(2));
+        assertThat(devices()).isEqualTo(24 * 60 + 6);
+    }
+
+    private int devices() {
+        int count = 0;
         try (var left = driver.getKeyValueStore("devices").all()) {
-            int count = 0;
             for (; left.hasNext(); left.next()) {
                 count++;
             }
-            assertThat(count).isEqualTo(25);
         }
+        return count;
     }
 }

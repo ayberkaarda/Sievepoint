@@ -156,7 +156,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/RuleView"
+                  "$ref" : "#/components/schemas/AddedView"
                 }
               }
             }
@@ -815,6 +815,18 @@
               "type" : "integer",
               "format" : "int32"
             }
+          },
+          {
+            "name" : "live",
+            "in" : "query",
+            "required" : false,
+            "schema" : {
+              "type" : [
+                "integer",
+                "null"
+              ],
+              "format" : "int32"
+            }
           }
         ],
         "responses" : {
@@ -1310,6 +1322,10 @@
       "RuleView" : {
         "type" : "object",
         "properties" : {
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "id" : {
             "type" : "string"
           },
@@ -1360,6 +1376,7 @@
           "id",
           "kind",
           "liveVersion",
+          "revision",
           "rollBackTo",
           "shadowVersion",
           "versions"
@@ -1451,6 +1468,22 @@
         "required" : [
           "note",
           "parameters"
+        ]
+      },
+      "AddedView" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/RuleView"
+          }
+        },
+        "required" : [
+          "rule",
+          "version"
         ]
       },
       "ChangeRequest" : {

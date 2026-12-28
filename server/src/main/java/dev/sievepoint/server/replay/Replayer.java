@@ -5,6 +5,7 @@ import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.PaymentReader;
 import dev.sievepoint.schemas.Schemas;
+import dev.sievepoint.server.replay.PartitionReplay.Made;
 import dev.sievepoint.server.replay.PartitionReplay.Question;
 import dev.sievepoint.server.rules.RuleBook;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
@@ -87,8 +88,11 @@ class Replayer {
             LongConsumer progress)
             throws InterruptedException {
         Question question = new Question(candidate, from, until);
-        // The engine commits how far it is together with its decisions, so up to there every payment has one. Asked
-        // first, because it goes on meanwhile. Decisions that come after are for payments that are not looked at.
+        // The engine commits how far it is together with its decisions, so up to there every payment has one. It goes
+        // on
+        // meanwhile. What was decided before the first question is about payments up to there, and all decisions about
+        // those are there at the time of the last question. In between there can be some about newer payments.
+        List<Range> before = ranges(decisions, false);
         List<Range> sent = ranges(transactions, true);
         List<Range> made = ranges(decisions, false);
         boolean complete = made.stream().allMatch(range -> range.begin() == 0)
@@ -102,6 +106,8 @@ class Replayer {
             for (int number = 0; number < sent.size(); number++) {
                 Range payments = sent.get(number);
                 Range answers = made.get(number);
+                long settled = before.get(number).end();
+                boolean whole = payments.begin() == 0 && answers.begin() == 0;
                 PartitionReplay partition = new PartitionReplay(
                         question,
                         revision -> known.computeIfAbsent(revision, this::ruleset),
@@ -112,7 +118,7 @@ class Replayer {
                     Deserializer<Decision> deserializer = Schemas.deserializer(registry);
                     try (Records in = new Records(payments);
                             Records out = new Records(answers)) {
-                        partition.run(in, new Decisions(out, deserializer), complete, () -> {
+                        partition.run(in, new Decisions(out, deserializer, settled), whole, () -> {
                             long count = done.incrementAndGet();
                             if (count % 1_000 == 0) {
                                 progress.accept(count);
@@ -227,7 +233,9 @@ class Replayer {
         }
     }
 
-    private record Decisions(Records records, Deserializer<Decision> deserializer) implements Iterator<Decision> {
+    /** @param settled where the decisions ended before the replay asked how far the engine is */
+    private record Decisions(Records records, Deserializer<Decision> deserializer, long settled)
+            implements Iterator<Made> {
 
         @Override
         public boolean hasNext() {
@@ -235,9 +243,9 @@ class Replayer {
         }
 
         @Override
-        public Decision next() {
+        public Made next() {
             ConsumerRecord<byte[], byte[]> message = records.next();
-            return deserializer.deserialize(message.topic(), message.value());
+            return new Made(deserializer.deserialize(message.topic(), message.value()), message.offset() < settled);
         }
     }
 }

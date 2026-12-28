@@ -7,17 +7,18 @@
     <sp-loading what="The comparison" />
   } @else if (rule(); as rule) {
     <p class="path"><a routerLink="/rules">All rules</a></p>
-    <h1
-      class="lead"
-      [class.steady]="add() === undefined && candidate()?.status === 'SHADOW'"
-      aria-live="polite"
-    >
+    <h1 class="lead" [class.steady]="add() === undefined && running()" aria-live="polite">
       {{ head() }}
     </h1>
     <p class="intro">{{ intro() }}</p>
     @if (add() !== undefined) {
       @if (session.admin()) {
-        <sp-version-form [rule]="rule" (saved)="saved($event)" (cancelled)="cancelled()" />
+        <sp-version-form
+          [rule]="rule"
+          (saved)="saved($event)"
+          (unsure)="both.refresh()"
+          (cancelled)="cancelled()"
+        />
       } @else {
         <p class="more">This key may look at rules but not change them.</p>
       }
@@ -63,7 +64,7 @@
       [changing]="session.admin() && add() === undefined"
       (chosen)="ask($event)"
     />
-    <p class="foot">A change reaches every engine within about a second.</p>
+    <p class="foot">A change counts as soon as it has reached an engine, usually within about a second.</p>
   }
   <sp-who />
 </section>

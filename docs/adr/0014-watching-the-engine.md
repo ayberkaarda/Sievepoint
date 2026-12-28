@@ -8,7 +8,7 @@ An operator wants to know how long somebody at a till waits, what the rules are 
 
 ## Decision
 
-- **The wait is measured twice.** The engine measures from the arrival in Kafka to the decision. The server, which only reads committed records, measures from the arrival until it could read the decision. The difference is the commit.
+- **The wait is measured twice.** The engine measures from the arrival in Kafka to the decision. The server, which only reads committed records, measures from the arrival until the decision is in the database. The difference is the commit, the copy, and the time by which the server is behind.
 - **Counters of the engine are for watching.** If a transaction is given up, its payments are counted again. The exact numbers are in the topics, and `audit` compares them.
 - **One payment in a hundred is traced,** from the engine through the second way by device to the row in PostgreSQL. The context is in the headers of the records. A sender that begins a trace itself decides for its own payment.
 - **Headers never reach a rule,** so a trace cannot change a decision.
@@ -21,4 +21,5 @@ An operator wants to know how long somebody at a till waits, what the rules are 
 
 ## Consequences
 
+- If the server is slow or was away, its number grows, although anybody else who reads committed records had the decision in time. The number alone does not say how long a till waited.
 - The clocks of the broker and the programs have to agree, or the times are wrong by the difference.

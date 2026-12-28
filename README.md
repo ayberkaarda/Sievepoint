@@ -26,7 +26,7 @@ English | [Türkçe](README.tr.md)
 - **15,000 payments per second on one desktop computer,** with a p99 of 126 ms, and the report also shows the rate at which it falls behind ([report](docs/benchmarks.md#how-long-a-payment-waits)).
 - **455,860 decisions made again, all the same,** although the rules had been changed in between ([ADR-0013](docs/adr/0013-replay.md)).
 - **Late means late for this customer.** One terminal that was offline does not make the payments of others late ([ADR-0007](docs/adr/0007-late-payments.md)).
-- **A new rule can run in shadow first.** The engine that decides asks it too, and the console shows which payments would have come out differently and how many of those were fraud ([ADR-0011](docs/adr/0011-shadow-mode.md)).
+- **A new rule can run in shadow first.** The engine that decides asks it too, and the console shows how many outcomes would have changed, and how many of the payments that only one of the two versions matched were labelled fraud ([ADR-0011](docs/adr/0011-shadow-mode.md)).
 - **Rules are data and never code,** so nobody can make the engine run something through the API ([ADR-0003](docs/adr/0003-rules-are-data.md)).
 
 ## Features
@@ -184,7 +184,7 @@ curl -s -X PUT localhost:8080/v1/ruleset/limits \
   -d '{"revision": 5, "review": 30, "decline": 70}'
 ```
 
-The engine uses the new limits for the next payment, without a restart. If somebody changed the rules in the meantime, the answer is `409` and nothing happens.
+The engines use the new limits as soon as the change has reached them, usually within about a second and without a restart. If somebody changed the rules in the meantime, the answer is `409` and nothing happens.
 
 `docker compose down -v` stops everything and deletes the data.
 
@@ -211,7 +211,7 @@ One engine with four threads and 50,000 customers. The time runs from the moment
 
 <img src="docs/images/failures.svg" alt="p50 and p99 for each second while an engine, Kafka and PostgreSQL are killed, on a logarithmic scale" width="760">
 
-In the failure test two engines share the customers. When one is killed, payments wait up to 10.6 seconds until the other has taken over. Of 158,733 payments none was lost and none decided twice.
+In the failure test two engines share the customers. When one is killed, payments wait up to 11.7 seconds until the other has taken over. Of 198,539 payments none was lost and none decided twice.
 
 On a seed that was not used for choosing the rules, 65 % of the stopped payments were fraud, and 0.6 of 1,000 honest ones were stopped. Both the payments and the fraud are invented, so this says nothing about real customers.
 

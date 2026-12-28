@@ -26,7 +26,7 @@
 - **Tek bir masaüstü bilgisayarda saniyede 15.000 ödeme,** p99 değeri 126 ms. Rapor, sistemin hangi hızda geride kaldığını da gösteriyor ([rapor](docs/benchmarks.md#how-long-a-payment-waits)).
 - **455.860 karar yeniden verildi, hepsi aynı çıktı.** Üstelik kurallar bu arada değiştirilmişti ([ADR-0013](docs/adr/0013-replay.md)).
 - **Gecikme müşteriye göre ölçülüyor.** Çevrimdışı kalan bir terminal, başkalarının ödemelerini gecikmiş saydırmaz ([ADR-0007](docs/adr/0007-late-payments.md)).
-- **Yeni bir kural önce gölgede çalışabiliyor.** Karar veren motor onu da sorar. Konsol hangi ödemelerin farklı sonuçlanacağını ve bunların kaçının dolandırıcılık olduğunu gösterir ([ADR-0011](docs/adr/0011-shadow-mode.md)).
+- **Yeni bir kural önce gölgede çalışabiliyor.** Karar veren motor onu da sorar. Konsol kaç sonucun değişeceğini, yalnızca bir sürümle eşleşen ödemelerin de kaçının dolandırıcılık olarak etiketlendiğini gösterir ([ADR-0011](docs/adr/0011-shadow-mode.md)).
 - **Kurallar kod değil, veri.** Kimse API üzerinden motora bir şey çalıştıramaz ([ADR-0003](docs/adr/0003-rules-are-data.md)).
 
 ## Özellikler
@@ -184,7 +184,7 @@ curl -s -X PUT localhost:8080/v1/ruleset/limits \
   -d '{"revision": 5, "review": 30, "decline": 70}'
 ```
 
-Motor yeni sınırları yeniden başlatılmadan, sonraki ödemede kullanır. Bu arada kuralları başka biri değiştirdiyse yanıt `409` olur ve hiçbir şey değişmez.
+Motorlar yeni sınırları, değişiklik kendilerine ulaşınca, genellikle bir saniye içinde ve yeniden başlatılmadan kullanır. Bu arada kuralları başka biri değiştirdiyse yanıt `409` olur ve hiçbir şey değişmez.
 
 `docker compose down -v` her şeyi durdurur ve verileri siler.
 
@@ -211,7 +211,7 @@ Dört iş parçacıklı tek bir motor ve 50.000 müşteri. Süre, ödemenin gön
 
 <img src="docs/images/failures.svg" alt="Bir motor, Kafka ve PostgreSQL öldürülürken her saniye için p50 ve p99, logaritmik ölçekte" width="760">
 
-Hata deneyinde iki motor müşterileri paylaşır. Biri öldürüldüğünde ödemeler, diğeri işi devralana kadar en çok 10,6 saniye bekler. 158.733 ödemeden hiçbiri kaybolmadı, hiçbirine iki kez karar verilmedi.
+Hata deneyinde iki motor müşterileri paylaşır. Biri öldürüldüğünde ödemeler, diğeri işi devralana kadar en çok 11,7 saniye bekler. 198.539 ödemeden hiçbiri kaybolmadı, hiçbirine iki kez karar verilmedi.
 
 Kurallar seçilirken kullanılmayan bir tohum değerinde, durdurulan ödemelerin %65'i dolandırıcılıktı. Dürüst ödemelerin binde 0,6'sı durduruldu. Ödemeler de dolandırıcılık da kurgusaldır, bu yüzden bu sayılar gerçek müşteriler hakkında bir şey söylemez.
 

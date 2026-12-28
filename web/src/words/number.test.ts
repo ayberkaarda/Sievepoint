@@ -19,11 +19,12 @@ describe('numbers', () => {
     expect(many(0, 'payment')).toBe('0 payments');
   });
 
-  it('never rounds up to a limit', () => {
+  it('leaves nothing out of a percentage', () => {
     expect(times(500)).toBe('5');
-    expect(times(499)).toBe('4.9');
-    expect(times(1234)).toBe('12.3');
-    expect(times(1_234_567)).toBe('12,345');
+    expect(times(499)).toBe('4.99');
+    expect(times(501)).toBe('5.01');
+    expect(times(1230)).toBe('12.3');
+    expect(times(1_234_567)).toBe('12,345.67');
   });
 
   it('reads what people type, and refuses what is not clear', () => {

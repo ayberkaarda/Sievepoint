@@ -22,7 +22,7 @@ public final class DeviceWatch {
     }
 
     /** Remembers who paid with the device, and returns the rules that match. */
-    public List<RuleResult> see(Sighting sighting, Ruleset ruleset) {
+    public List<RuleResult> see(Sighting sighting, List<Rule> rules) {
         Instant newest = memory.newest(sighting.device())
                 .map(Sighting::at)
                 .filter(sighting.at()::isBefore)
@@ -32,7 +32,7 @@ public final class DeviceWatch {
             memory.remember(sighting);
             memory.forget(sighting.device(), oldest);
         }
-        return ruleset.rules().stream()
+        return rules.stream()
                 .flatMap(rule -> rule.condition() instanceof Condition.SharedDevice shared
                         ? ask(rule, shared, sighting).stream()
                         : Optional.<RuleResult>empty().stream())

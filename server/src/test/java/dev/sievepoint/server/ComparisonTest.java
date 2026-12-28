@@ -136,6 +136,20 @@ class ComparisonTest {
                     assertThat(example.at("/facts/amountCents").asString()).isEqualTo("160");
                 });
 
+        // A link from an old payment names the version that was live then.
+        post("/v1/rules/" + rule + "/versions", version(300));
+        post("/v1/rules/" + rule + "/versions/3/activate", Map.of("revision", revision()));
+        assertThat(api.admin().get(path).expect(200).body().path("live").asInt())
+                .isEqualTo(3);
+        assertThat(api.admin()
+                        .get(path + "?live=1")
+                        .expect(200)
+                        .body()
+                        .path("payments")
+                        .asInt())
+                .isEqualTo(5);
+        assertThat(api.admin().get(path + "?live=0").problem(404)).isEqualTo("not_found");
+
         post("/v1/rules/" + rule + "/retire", Map.of("revision", revision()));
     }
 }

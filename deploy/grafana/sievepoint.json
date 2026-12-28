@@ -14,8 +14,8 @@
   "panels": [
     {
       "id": 1,
-      "title": "Until the decision can be read, p99",
-      "description": "From the arrival of a payment in Kafka until its committed decision. This is what a customer at the till waits for.",
+      "title": "Until it is in the database, p99",
+      "description": "From the arrival of a payment in Kafka until the server has copied its decision to the database. If the server falls behind, this grows, although others can read the committed decision in Kafka long before.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -76,7 +76,7 @@
     {
       "id": 2,
       "title": "Payments that wait",
-      "description": "Records of the topic of payments that no engine has read. Grows if an engine is gone or too slow.",
+      "description": "Records of the topic of payments that no engine has read, over all partitions. Grows if an engine is too slow. If no engine runs, nobody reports it.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -128,7 +128,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(max by (service_instance_id, client_id) (kafka_consumer_fetch_manager_records_lag{topic=\"transactions\"}))",
+          "expr": "sum(max by (partition) (kafka_consumer_fetch_manager_records_lag{topic=\"transactions\"}))",
           "legendFormat": ""
         }
       ],
@@ -276,7 +276,7 @@
     {
       "id": 6,
       "title": "How long a payment waits",
-      "description": "Decided: when the rules were asked. Readable: when the transaction was committed and somebody else could read it.",
+      "description": "Decided: when the rules were asked. In the database: when the server has copied the committed decision. The difference is the commit, the copy, and the time by which the server is behind.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -335,7 +335,7 @@
             "uid": "prometheus"
           },
           "expr": "histogram_quantile(0.5, sum by (le) (rate(sievepoint_decision_visible_milliseconds_bucket[1m])))",
-          "legendFormat": "readable, p50"
+          "legendFormat": "in the database, p50"
         },
         {
           "refId": "D",
@@ -344,7 +344,7 @@
             "uid": "prometheus"
           },
           "expr": "histogram_quantile(0.99, sum by (le) (rate(sievepoint_decision_visible_milliseconds_bucket[1m])))",
-          "legendFormat": "readable, p99"
+          "legendFormat": "in the database, p99"
         }
       ],
       "interval": "15s"

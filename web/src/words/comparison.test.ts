@@ -1,5 +1,13 @@
 import type { ComparisonView, ReplayReport } from '../api/types';
-import { changed, direction, disagreements, effect, ofReplay, ofShadow } from './comparison';
+import {
+  amongDisagreements,
+  changed,
+  direction,
+  disagreements,
+  effect,
+  ofReplay,
+  ofShadow,
+} from './comparison';
 
 const VIEW: ComparisonView = {
   ruleId: 'impossible-travel',
@@ -25,6 +33,7 @@ describe('a comparison', () => {
   it('adds up what would have changed', () => {
     expect(changed(compared)).toBe(68);
     expect(disagreements(compared)).toBe(79);
+    expect(amongDisagreements(compared)).toBe(67);
     expect(direction(compared)).toEqual({ milder: 50, stricter: 18 });
   });
 
@@ -53,7 +62,8 @@ describe('a comparison', () => {
   });
 
   it('can be about a rule that was not live', () => {
-    expect(ofShadow({ ...VIEW, live: null }, undefined, 35).live).toBe('no version');
+    const compared = ofShadow({ ...VIEW, live: null }, undefined, 35);
+    expect([compared.live, compared.alone]).toEqual(['no version', true]);
   });
 });
 
@@ -82,6 +92,11 @@ describe('the comparison of a replay', () => {
       ['REVIEW', 'APPROVE', 2],
       ['DECLINE', 'REVIEW', 1],
     ]);
+  });
+
+  it('does not say which of the changes were disagreements, because nobody has counted that', () => {
+    const compared = ofReplay(2, report);
+    expect(compared && amongDisagreements(compared)).toBeUndefined();
   });
 
   it('is missing if no version was given', () => {

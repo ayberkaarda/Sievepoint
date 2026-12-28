@@ -10,6 +10,7 @@
         [rules]="rules"
         [cancellable]="(list.value()?.length ?? 0) > 0"
         (started)="started($event)"
+        (unsure)="list.refresh()"
         (cancelled)="cancelled()"
       />
     } @else {

@@ -113,7 +113,9 @@ class RuleTest {
         create(500_00).expect(201);
         assertThat(statuses(api.admin().get("/v1/rules/" + rule))).containsExactly("DRAFT");
         assertThat(statuses(activate(1, revision()))).containsExactly("LIVE");
-        addVersion(400_00).expect(201);
+        JsonNode added = addVersion(400_00).expect(201).body();
+        assertThat(added.path("version").asInt()).isEqualTo(2);
+        assertThat(added.at("/rule/revision").asLong()).isEqualTo(revision());
         assertThat(statuses(activate(2, revision()))).containsExactly("LIVE", "RETIRED");
         assertThat(activate(2, revision()).problem(409)).isEqualTo("already_live");
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { CasesView, DecisionView, RuleView, RulesetView } from '../src/api/types';
-import { expectSound, KEY, open, patch } from './console';
+import { expectSound, open, patch, signIn } from './console';
 
 const EMPTY: CasesView = { open: 0, items: [], next: null };
 
@@ -25,9 +25,7 @@ test('when all have a mark the page says so', async ({ page }) => {
 test('what cannot be loaded can be tried again', async ({ page }) => {
   let works = false;
   await page.route('**/v1/rules', (route) => (works ? route.fallback() : route.abort()));
-  await page.addInitScript((key) => {
-    sessionStorage.setItem('sievepoint.key', key);
-  }, KEY);
+  await signIn(page);
   await page.goto('/rules');
   await expect(page.getByRole('heading', { name: 'The rules could not be loaded.' })).toBeVisible();
   await expectSound(page);
@@ -113,16 +111,32 @@ test('a revision that has not reached the engines says so', async ({ page }) => 
   await expect(page.getByText('The last change is still on its way to the engines.')).toBeVisible();
 });
 
+test('a lost answer is not called a failure', async ({ page }) => {
+  await page.route('**/v1/rules/velocity/versions', (route) => route.abort());
+  await open(page, '/rules/velocity/new');
+  await page.getByRole('button', { name: 'Save as a draft' }).click();
+  await expect(page.getByText('It is not known whether the version was saved')).toBeVisible();
+  await expectSound(page);
+
+  await page.route('**/v1/replays', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 504, body: 'no answer' })
+      : route.fallback(),
+  );
+  await page.goto('/replays/new');
+  await page.getByRole('button', { name: 'Start the replay' }).click();
+  await expect(page.getByText('It is not known whether the replay started')).toBeVisible();
+  await expectSound(page);
+});
+
 test('a confirmation waits for the numbers of the shadow run', async ({ page }) => {
   let send: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (send = resolve));
-  await page.route('**/comparison', async (route) => {
+  await page.route(/\/comparison(\?|$)/, async (route) => {
     await held;
     await route.continue();
   });
-  await page.addInitScript((key) => {
-    sessionStorage.setItem('sievepoint.key', key);
-  }, KEY);
+  await signIn(page);
   await page.goto('/rules/spending');
   await page.getByRole('button', { name: 'Activate v2' }).click();
   const dialog = page.getByRole('alertdialog');

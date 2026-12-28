@@ -51,9 +51,14 @@ class CaseTest {
     /** A payment that gets this score. */
     private String pay(int number, int score) {
         String id = "%s-%03d".formatted(run, number);
+        return pay(number, score, id);
+    }
+
+    private String pay(int number, int score, String customer) {
+        String id = "%s-%03d".formatted(run, number);
         Payment payment = new Payment(
                 id,
-                id,
+                customer,
                 "CRD-1",
                 100,
                 "EUR",
@@ -158,15 +163,54 @@ class CaseTest {
         return ids.stream().filter(id -> id.startsWith(run)).toList();
     }
 
+    private void alert(String id, String customer, int customers) {
+        RuleResult result = new RuleResult(
+                "shared-device",
+                1,
+                25,
+                RuleStatus.MATCHED,
+                Map.of("customers", Integer.toString(customers), "device", "DEV-1"));
+        byte[] value =
+                Schemas.<Alert>serializer(registry).serialize(Topics.ALERTS, new Alert(id, customer, NOON, 1L, result));
+        kafka.send(Topics.ALERTS, id, value).join();
+    }
+
+    @Test
+    void anAlertAboutSomebodyElseWithTheSameIdIsNotPartOfTheCase() {
+        // One of them comes before the decision and one afterwards.
+        String early = "%s-%03d".formatted(run, 600);
+        alert(early, "CUS-OTHER", 4);
+        await().until(() -> api.admin().get("/v1/cases/" + early).status() == 200);
+        pay(600, 30, "CUS-MINE");
+        String late = pay(601, 5, "CUS-MINE");
+        arrived(early);
+        arrived(late);
+        alert(late, "CUS-OTHER", 6);
+        alert(early, "CUS-OTHER", 6);
+        alert(early, "CUS-MINE", 7);
+
+        await().until(() -> api.admin()
+                        .get("/v1/cases/" + early)
+                        .expect(200)
+                        .body()
+                        .path("alerts")
+                        .size()
+                == 1);
+        assertThat(api.admin()
+                        .get("/v1/cases/" + early)
+                        .body()
+                        .at("/alerts/0/facts/customers")
+                        .asString())
+                .isEqualTo("7");
+        assertThat(ids("OPEN")).contains(early).doesNotContain(late);
+        assertThat(api.admin().get("/v1/cases/" + late).problem(404)).isEqualTo("not_found");
+    }
+
     @Test
     void anAlertOpensACaseEvenIfItComesBeforeTheDecision() {
         String id = "%s-%03d".formatted(run, 500);
-        RuleResult result =
-                new RuleResult("shared-device", 1, 25, RuleStatus.MATCHED, Map.of("customers", "5", "device", "DEV-1"));
-        byte[] value = Schemas.<Alert>serializer(registry)
-                .serialize(Topics.ALERTS, new Alert(id, id, NOON.plusSeconds(500), 1L, result));
-        kafka.send(Topics.ALERTS, id, value).join();
-        kafka.send(Topics.ALERTS, id, value).join();
+        alert(id, id, 5);
+        alert(id, id, 5);
         await().until(() -> api.admin().get("/v1/cases/" + id).status() == 200);
         assertThat(ids("OPEN")).doesNotContain(id);
 

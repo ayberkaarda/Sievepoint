@@ -79,7 +79,7 @@ public final class Wire {
                 toWire(ruleset.shadows()));
     }
 
-    private static List<LiveRule> toWire(List<Rule> rules) {
+    public static List<LiveRule> toWire(List<Rule> rules) {
         return rules.stream()
                 .map(rule -> new LiveRule(
                         rule.id(),
@@ -103,7 +103,12 @@ public final class Wire {
                 fromWire(live.getShadows()));
     }
 
-    private static List<Rule> fromWire(List<LiveRule> rules) {
+    /**
+     * Some rules, as {@link #toWire(List)} wrote them.
+     *
+     * @throws IllegalArgumentException if this program does not know a kind of rule, or a value is out of range
+     */
+    public static List<Rule> fromWire(List<LiveRule> rules) {
         return rules.stream()
                 .map(rule -> new Rule(
                         rule.getRuleId(),

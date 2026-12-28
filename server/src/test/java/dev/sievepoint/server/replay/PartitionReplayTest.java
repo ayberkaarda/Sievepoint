@@ -20,6 +20,7 @@ import dev.sievepoint.schemas.ShadowResult;
 import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
+import dev.sievepoint.server.replay.PartitionReplay.Made;
 import dev.sievepoint.server.replay.PartitionReplay.OutOfStep;
 import dev.sievepoint.server.replay.PartitionReplay.Question;
 import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
@@ -45,6 +46,9 @@ class PartitionReplayTest {
     private final MockSchemaRegistryClient registry = new MockSchemaRegistryClient();
     private final List<ConsumerRecord<byte[], byte[]>> transactions = new ArrayList<>();
     private final List<Decision> decisions = new ArrayList<>();
+    /** How many decisions there were before the replay asked how far the engine is. */
+    private int settled = 500;
+
     private final Map<Long, Ruleset> rules = Map.of(
             1L,
             Ruleset.initial(),
@@ -106,7 +110,11 @@ class PartitionReplayTest {
     private ReplayReport replay(Question question, boolean complete) {
         PartitionReplay replay = new PartitionReplay(
                 question, rules::get, Set.of("TXN-3", "TXN-4")::contains, new PaymentReader(registry, 1));
-        replay.run(transactions.iterator(), decisions.iterator(), complete, () -> {});
+        List<Made> made = new ArrayList<>();
+        for (Decision decision : decisions) {
+            made.add(new Made(decision, made.size() < settled));
+        }
+        replay.run(transactions.iterator(), made.iterator(), complete, () -> {});
         return PartitionReplay.report(List.of(replay), complete, question.candidate() != null);
     }
 
@@ -187,6 +195,29 @@ class PartitionReplayTest {
                 .hasMessageContaining("TXN-499");
         decisions.add(last);
         decisions.remove(100);
+        assertThatThrownBy(() -> replay(new Question(null, null, null), true)).isInstanceOf(OutOfStep.class);
+    }
+
+    @Test
+    void aSecondDecisionAtTheEndIsNotOverlooked() {
+        decisions.add(decisions.getLast());
+        for (int before : new int[] {500, 501}) {
+            settled = before;
+            assertThatThrownBy(() -> replay(new Question(null, null, null), true))
+                    .isInstanceOf(OutOfStep.class)
+                    .hasMessageContaining("one more decision about TXN-499");
+        }
+    }
+
+    @Test
+    void aDecisionAboutANewerPaymentIsForTheNextReplay() {
+        Decision last = decisions.getLast();
+        Transaction newer =
+                Transaction.newBuilder(last.getTransaction()).setId("TXN-500").build();
+        decisions.add(Decision.newBuilder(last).setTransaction(newer).build());
+        assertThat(replay(new Question(null, null, null), true).identical()).isEqualTo(500);
+
+        settled = 501;
         assertThatThrownBy(() -> replay(new Question(null, null, null), true)).isInstanceOf(OutOfStep.class);
     }
 

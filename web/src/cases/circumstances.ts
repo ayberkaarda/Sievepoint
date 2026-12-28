@@ -14,9 +14,11 @@ import { day, exactClock, sameDay } from '../words/time';
     @for (shadow of shadows(); track shadow.rule) {
       <p>
         {{ shadow.text }}
-        <a [routerLink]="['/rules', shadow.rule]" [queryParams]="{ compare: shadow.version }">{{
-          shadow.link
-        }}</a>
+        <a
+          [routerLink]="['/rules', shadow.rule]"
+          [queryParams]="{ compare: shadow.version, beside: shadow.beside }"
+          >{{ shadow.link }}</a
+        >
       </p>
     }
   `,
@@ -53,6 +55,8 @@ export class Circumstances {
       return {
         rule: result.ruleId,
         version: result.version,
+        // The rule may have another live version by now.
+        beside: live?.version ?? 0,
         text: `${name} ran in shadow. It ${answer}${matched ? ' and added nothing' : ''}.${difference}`,
         link: live
           ? `Compare v${String(live.version)} and v${String(result.version)}`

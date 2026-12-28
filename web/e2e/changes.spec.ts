@@ -71,7 +71,9 @@ test('a version is made, compared in shadow, activated and rolled back', async (
 
   await button(page, `Put ${next} in shadow`).click();
   const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText(`${next} is asked about every payment from now on and decides nothing.`);
+  await expect(dialog).toContainText(
+    `${next} is asked about every payment as soon as the change has reached the engines, and decides nothing.`,
+  );
   await expectSound(page);
   // The answer that changes nothing has the focus, and Escape does the same.
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -84,6 +86,7 @@ test('a version is made, compared in shadow, activated and rolled back', async (
   await expect(news(page)).toBeFocused();
 
   await button(page, `Activate ${next}`).click();
+  await expect(dialog).toContainText(/In the shadow run|The shadow run has not seen a payment yet/);
   await expect(dialog.getByRole('row').nth(1)).toContainText('€900.00');
   await expect(dialog.getByRole('button', { name: `Keep ${live}` })).toBeFocused();
   await dialog.getByRole('button', { name: `Activate ${next}` }).click();
@@ -91,7 +94,7 @@ test('a version is made, compared in shadow, activated and rolled back', async (
 
   await button(page, `Roll back to ${live}`).click();
   await expect(dialog).toContainText(
-    `${live} decides every payment processed from now on, in place of ${next}.`,
+    `${live} decides every payment as soon as the change has reached the engines, in place of ${next}.`,
   );
   await expectSound(page);
   await dialog.getByRole('button', { name: `Roll back to ${live}` }).click();

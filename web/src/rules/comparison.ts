@@ -1,7 +1,7 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { ExampleView, Kind } from '../api/types';
-import { changed, disagreements, type Compared } from '../words/comparison';
+import { amongDisagreements, changed, disagreements, type Compared } from '../words/comparison';
 import { count, euro, many, times } from '../words/number';
 import { outcomeWord } from '../words/sentences';
 import { moment, span } from '../words/time';
@@ -40,22 +40,24 @@ interface Example {
         <span class="points">{{ count(all()) }}</span>
         <p class="say">{{ sum() }}</p>
         <div class="rest">
-          @if (others() > 0) {
-            <p class="source">
-              {{
-                others() === 1
-                  ? 'In one disagreement'
-                  : 'In ' + (all() === 0 ? 'all ' : 'the other ') + count(others())
-              }}
-              the outcome stayed the same.
-            </p>
+          @if (kept(); as kept) {
+            <p class="source">{{ kept }}</p>
           }
         </div>
       </li>
     </ol>
 
-    <h2 class="title">Who was right when they disagreed?</h2>
-    @if (disagreements() === 0) {
+    <h2 class="title">{{ it.alone ? 'Was it right?' : 'Who was right when they disagreed?' }}</h2>
+    @if (it.alone) {
+      <p class="right">
+        No version was live next to v{{ it.candidate }}. It matched
+        {{ many(it.onlyCandidate.payments, 'payment') }}, and
+        <mark>{{ count(it.onlyCandidate.fraud) }}</mark> of them
+        {{ it.onlyCandidate.fraud === 1 ? 'was' : 'were' }} labelled fraud. Of the
+        {{ count(it.neither.payments) }} others, {{ count(it.neither.fraud) }}
+        {{ it.neither.fraud === 1 ? 'was' : 'were' }}.
+      </p>
+    } @else if (disagreements() === 0) {
       <p class="right">They matched the same payments, so neither was more right than the other.</p>
     } @else {
       <p class="right">
@@ -77,31 +79,33 @@ interface Example {
         }
       </p>
     }
-    <table class="square">
-      <caption class="hidden">
-        Payments by which version matched them, and how many were labelled fraud
-      </caption>
-      <thead>
-        <tr>
-          <td></td>
-          <th scope="col">v{{ it.candidate }} matched</th>
-          <th scope="col">v{{ it.candidate }} did not</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (row of square(); track row.name) {
+    @if (!it.alone) {
+      <table class="square">
+        <caption class="hidden">
+          Payments by which version matched them, and how many were labelled fraud
+        </caption>
+        <thead>
           <tr>
-            <th scope="row">{{ row.name }}</th>
-            @for (cell of row.cells; track $index) {
-              <td [class.differ]="cell.differ">
-                <strong>{{ count(cell.payments) }}</strong>
-                <span>{{ count(cell.fraud) }} fraud</span>
-              </td>
-            }
+            <td></td>
+            <th scope="col">v{{ it.candidate }} matched</th>
+            <th scope="col">v{{ it.candidate }} did not</th>
           </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (row of square(); track row.name) {
+            <tr>
+              <th scope="row">{{ row.name }}</th>
+              @for (cell of row.cells; track $index) {
+                <td [class.differ]="cell.differ">
+                  <strong>{{ count(cell.payments) }}</strong>
+                  <span>{{ count(cell.fraud) }} fraud</span>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
     <p class="labels">
       Fraud is what the labels say, and not what people marked here. In the demo they come from the generator,
       so they do not predict real results.
@@ -172,15 +176,25 @@ export class Comparison {
     const [all, disagreed] = [this.all(), this.disagreements()];
     const outcomes =
       all === 0 ? 'outcomes would have changed' : all === 1 ? 'outcome changed' : 'outcomes changed';
-    // Versions with other points can change an outcome without a disagreement.
-    return disagreed === 0 || all !== this.among()
+    return disagreed === 0 || !this.within()
       ? `${outcomes}.`
-      : `${outcomes}, out of ${many(disagreed, 'disagreement')}.`;
+      : `${outcomes}, out of ${this.cases(disagreed)}.`;
   });
-  private readonly among = computed(() =>
-    this.compared().changes.reduce((sum, change) => sum + change.disagreed, 0),
-  );
-  protected readonly others = computed(() => this.disagreements() - this.among());
+  /** Unknown for a replay. */
+  private readonly among = computed(() => amongDisagreements(this.compared()));
+  /** Versions with other points can change an outcome without a disagreement. */
+  private readonly within = computed(() => this.among() === this.all());
+  protected readonly kept = computed(() => {
+    const among = this.among();
+    const others = among === undefined ? 0 : this.disagreements() - among;
+    if (others === 0) return '';
+    const which = !this.within() || others === 1 ? this.cases(others) : count(others);
+    const all = !this.within() || others === 1 ? '' : this.all() === 0 ? 'all ' : 'the other ';
+    return `In ${all}${which} the outcome stayed the same.`;
+  });
+  private cases(value: number): string {
+    return this.compared().alone ? many(value, 'match', 'matches') : many(value, 'disagreement');
+  }
 
   protected readonly square = computed(() => {
     const it = this.compared();
