@@ -9,5 +9,7 @@ public enum Pattern {
     /** Somebody got into an account and buys something expensive from a new device. */
     ACCOUNT_TAKEOVER,
     /** The own device was stolen: many high amounts within minutes. */
-    SPENDING_SPREE
+    SPENDING_SPREE,
+    /** One device pays with the cards of many customers. */
+    DEVICE_FARM
 }

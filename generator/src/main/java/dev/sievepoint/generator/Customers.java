@@ -65,6 +65,20 @@ final class Customers {
                 draft.merchant());
     }
 
+    /** What stays the same about a customer. */
+    private record Habits(int customer, Place home, double usual, boolean twoDevices, long seed) {}
+
+    private Habits habits(int customer) {
+        SplittableRandom random = new SplittableRandom(scenario.seed() * 1_000_003L + customer);
+        return new Habits(
+                customer,
+                Cities.ALL.get(random.nextInt(Cities.ALL.size())),
+                // Between about 15 and 150 euros.
+                1500 * StrictMath.pow(10, random.nextDouble()),
+                random.nextBoolean(),
+                random.nextLong());
+    }
+
     private final class Day {
 
         private final int customer;
@@ -79,12 +93,11 @@ final class Customers {
             this.customer = customer;
             this.drafts = drafts;
             midnight = scenario.start().plus(DAY.multipliedBy(day));
-            SplittableRandom habits = new SplittableRandom(scenario.seed() * 1_000_003L + customer);
-            home = Cities.ALL.get(habits.nextInt(Cities.ALL.size()));
-            // Between about 15 and 150 euros.
-            usual = 1500 * StrictMath.pow(10, habits.nextDouble());
-            twoDevices = habits.nextBoolean();
-            random = new SplittableRandom(habits.nextLong() + day);
+            Habits habits = habits(customer);
+            home = habits.home();
+            usual = habits.usual();
+            twoDevices = habits.twoDevices();
+            random = new SplittableRandom(habits.seed() + day);
         }
 
         void play() {
@@ -148,6 +161,21 @@ final class Customers {
                                 label);
                     }
                 }
+                case DEVICE_FARM -> {
+                    // One device with the cards of many customers. Each payment for itself looks almost honest.
+                    int victims = Math.min(scenario.customers(), 5 + random.nextInt(4));
+                    int apart = 1 + random.nextInt(Math.max(1, scenario.customers() / victims));
+                    for (int i = 0; i < victims; i++) {
+                        Habits victim = habits((customer + i * apart) % scenario.customers());
+                        add(
+                                victim.customer(),
+                                at.plusSeconds(420L * i + random.nextInt(300)),
+                                Math.max(1, Math.round(victim.usual() * (0.4 + 1.2 * random.nextDouble()))),
+                                victim.home(),
+                                stranger,
+                                label);
+                    }
+                }
                 case SPENDING_SPREE -> {
                     int payments = 5 + random.nextInt(4);
                     for (int i = 0; i < payments; i++) {
@@ -163,8 +191,12 @@ final class Customers {
         }
 
         private void add(Instant at, long cents, Place place, String device, Optional<Pattern> label) {
+            add(customer, at, cents, place, device, label);
+        }
+
+        private void add(int payer, Instant at, long cents, Place place, String device, Optional<Pattern> label) {
             String merchant = "MER-%05d".formatted(random.nextInt(5_000));
-            drafts.add(new Draft(customer, at, cents, place, device, merchant, label));
+            drafts.add(new Draft(payer, at, cents, place, device, merchant, label));
         }
 
         private String device(int number) {
