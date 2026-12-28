@@ -86,8 +86,12 @@ class RuleController {
             List<PeriodView> periods,
             List<PeriodView> shadowPeriods) {}
 
-    /** @param rollBackTo the version that a roll back would bring back */
+    /**
+     * @param revision the rules as they were when this was read. A change that names it is about nothing else
+     * @param rollBackTo the version that a roll back would bring back
+     */
     record RuleView(
+            long revision,
             String id,
             Kind kind,
             String description,
@@ -95,6 +99,9 @@ class RuleController {
             @Nullable Integer shadowVersion,
             @Nullable Integer rollBackTo,
             List<VersionView> versions) {}
+
+    /** @param version the number of the version that was added */
+    record AddedView(int version, RuleView rule) {}
 
     record RulesView(List<RuleView> items) {}
 
@@ -195,12 +202,12 @@ class RuleController {
     /** Adds a version, which is not live yet. */
     @PostMapping("/rules/{id}/versions")
     @ResponseStatus(HttpStatus.CREATED)
-    RuleView addVersion(
+    AddedView addVersion(
             @AuthenticationPrincipal Caller caller,
             @PathVariable String id,
             @Valid @RequestBody AddVersionRequest request) {
-        service.addVersion(id, request.points(), request.parameters(), request.note(), caller.name());
-        return rule(id);
+        int version = service.addVersion(id, request.points(), request.parameters(), request.note(), caller.name());
+        return new AddedView(version, rule(id));
     }
 
     @PostMapping("/rules/{id}/versions/{version}/activate")
@@ -255,6 +262,7 @@ class RuleController {
 
     private static RuleView view(Described described) {
         return new RuleView(
+                described.revision(),
                 described.rule().id(),
                 described.rule().kind(),
                 described.rule().description(),

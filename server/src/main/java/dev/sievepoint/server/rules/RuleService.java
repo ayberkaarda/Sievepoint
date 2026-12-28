@@ -32,8 +32,12 @@ class RuleService {
 
     record Live(RevisionRow revision, Ruleset ruleset) {}
 
-    /** @param shadows the same as the history, for the times in which versions were in shadow */
-    record Described(RuleRow rule, List<VersionRow> versions, RuleHistory history, RuleHistory shadows) {}
+    /**
+     * @param revision the newest one when all of this was read
+     * @param shadows the same as the history, for the times in which versions were in shadow
+     */
+    record Described(
+            long revision, RuleRow rule, List<VersionRow> versions, RuleHistory history, RuleHistory shadows) {}
 
     private final RuleStore store;
 
@@ -80,6 +84,7 @@ class RuleService {
 
     private Described describe(RuleRow rule) {
         return new Described(
+                store.newest().orElseThrow().revision(),
                 rule,
                 store.versions(rule.id()),
                 store.history(rule.id(), Mode.LIVE),

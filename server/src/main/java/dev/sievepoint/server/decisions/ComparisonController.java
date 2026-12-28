@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** What would have been different with a version that was in shadow. */
@@ -69,10 +70,18 @@ class ComparisonController {
         this.decisions = decisions;
     }
 
+    /**
+     * Compares a version with the live one that it ran beside.
+     *
+     * @param live the version that it is compared with, or 0 for none. Without it: the one that it ran beside last
+     */
     @GetMapping("/v1/rules/{id}/versions/{version}/comparison")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ComparisonView compare(@PathVariable String id, @PathVariable int version) {
-        Pair pair = shadows.newestPair(id, version)
+    public ComparisonView compare(
+            @PathVariable String id,
+            @PathVariable int version,
+            @RequestParam(required = false) @Nullable Integer live) {
+        Pair pair = shadows.newestPair(id, version, live)
                 .orElseThrow(() -> ApiException.notFound("time in shadow for version of " + id, version));
         List<Long> revisions = shadows.revisions(id, pair);
         Count total = shadows.total(revisions);

@@ -90,17 +90,23 @@ class ShadowStore {
                         """).param("rows", json.writeValueAsString(rows)).update();
     }
 
-    /** The newest pair in which this version was in shadow. */
-    Optional<Pair> newestPair(String rule, int version) {
+    /**
+     * The newest pair in which this version was in shadow.
+     *
+     * @param live only beside this version, or 0 if the rule was not live
+     */
+    Optional<Pair> newestPair(String rule, int version, @Nullable Integer live) {
         return jdbc.sql("""
                         select l.version from revision_rule s
                           left join revision_rule l
                                  on l.revision = s.revision and l.rule_id = s.rule_id and l.mode = 'LIVE'
                          where s.rule_id = :rule and s.version = :version and s.mode = 'SHADOW'
+                           and (:live::int is null or coalesce(l.version, 0) = :live::int)
                          order by s.revision desc limit 1
                         """)
                 .param("rule", rule)
                 .param("version", version)
+                .param("live", live)
                 .query((rs, _) -> new Pair(version, rs.getObject("version", Integer.class)))
                 .optional();
     }
