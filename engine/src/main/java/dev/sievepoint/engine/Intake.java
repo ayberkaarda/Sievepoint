@@ -47,7 +47,11 @@ final class Intake implements Processor<byte[], byte[], Object, Object> {
     public void process(Record<byte[], byte[]> message) {
         Payment payment;
         try {
-            payment = reader.read(message.key(), message.value(), Instant.ofEpochMilli(message.timestamp()));
+            payment = reader.read(
+                    message.key(),
+                    message.value(),
+                    context.recordMetadata().orElseThrow().partition(),
+                    Instant.ofEpochMilli(message.timestamp()));
         } catch (Refused e) {
             DeadLetters.send(context, message, e.reason().name(), e.getMessage());
             return;

@@ -17,6 +17,8 @@ final class DeadLetters {
     /** There is another payment with the same ID and time. All other reasons come from {@code PaymentReader}. */
     static final String CONFLICT = "CONFLICT";
 
+    private static final int LONGEST_DETAIL = 500;
+
     private DeadLetters() {}
 
     static void send(
@@ -24,7 +26,9 @@ final class DeadLetters {
         Record<Object, Object> letter = message.withKey((Object) message.key()).withValue(message.value());
         Headers headers = letter.headers();
         headers.add(REASON, reason.getBytes(UTF_8));
-        headers.add(DETAIL, detail.getBytes(UTF_8));
+        headers.add(
+                DETAIL,
+                detail.substring(0, Math.min(detail.length(), LONGEST_DETAIL)).getBytes(UTF_8));
         context.recordMetadata()
                 .ifPresent(origin -> headers.add(ORIGIN, place(origin).getBytes(UTF_8)));
         context.forward(letter, EngineTopology.DEAD_LETTERS);

@@ -62,7 +62,7 @@ final class Infrastructure {
                         new StringSerializer(),
                         new ByteArraySerializer())) {
             byte[] value = Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, Wire.toWire(ruleset));
-            var _ = producer.send(new ProducerRecord<>(Topics.RULESETS, Topics.LIVE, value))
+            var _ = producer.send(new ProducerRecord<>(Topics.RULESETS, Long.toString(ruleset.revision()), value))
                     .get();
         } catch (Exception e) {
             throw new IllegalStateException(e);

@@ -17,6 +17,7 @@ import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Alert;
 import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.DeviceSighting;
 import dev.sievepoint.schemas.Lateness;
 import dev.sievepoint.schemas.LiveRule;
 import dev.sievepoint.schemas.LiveRules;
@@ -26,8 +27,15 @@ import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
+import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
+import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -35,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
+import org.apache.avro.Schema;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -61,12 +70,16 @@ class EngineTopologyTest {
 
     @BeforeEach
     void start() throws Exception {
+        start(registry);
+    }
+
+    private void start(SchemaRegistryClient client) throws Exception {
         Schemas.register(registry);
         Properties settings = new Properties();
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "test");
         settings.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "nowhere:9092");
-        driver =
-                new TopologyTestDriver(EngineTopology.create(registry, Clock.fixed(DECIDED, ZoneOffset.UTC)), settings);
+        driver = new TopologyTestDriver(
+                EngineTopology.create(client, Clock.fixed(DECIDED, ZoneOffset.UTC), 1), settings);
         transactions = driver.createInputTopic(Topics.TRANSACTIONS, new StringSerializer(), new ByteArraySerializer());
         rulesets = driver.createInputTopic(Topics.RULESETS, new StringSerializer(), new ByteArraySerializer());
         publish(Ruleset.initial());
@@ -86,7 +99,9 @@ class EngineTopologyTest {
     }
 
     private void publish(LiveRules rules) {
-        rulesets.pipeInput(Topics.LIVE, Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, rules));
+        rulesets.pipeInput(
+                Long.toString(rules.getRevision()),
+                Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, rules));
     }
 
     /** What the next payment of a new customer gets. */
@@ -286,5 +301,97 @@ class EngineTopologyTest {
                         alert -> alert.value.getTransactionId(),
                         alert -> alert.value.getResult().getFacts().get("customers"))
                 .containsExactly(tuple("CUS-4", "TXN-4", "4"), tuple("CUS-5", "TXN-5", "5"));
+    }
+
+    /** Whatever a processor remembered is gone. */
+    private void restart() throws Exception {
+        driver.close();
+        start();
+    }
+
+    @Test
+    void anInstanceThatStartsNowComesToTheSameRules() throws Exception {
+        // This is what the topic holds after three changes, one of which arrived too late and one of which is unknown.
+        LiveRules unknown =
+                new LiveRules(9L, 40, 70, List.of(new LiveRule("moon", 1, 10, "FULL_MOON", Map.of())), List.of());
+        restart();
+        publish(new Ruleset(4, Limits.DEFAULT, List.of()));
+        publish(new Ruleset(3, Limits.DEFAULT, List.of()));
+        publish(unknown);
+        assertThat(next(1).getRevision()).isEqualTo(4);
+    }
+
+    @Test
+    void aSilentRegistryOnlyDelaysNewRules() throws Exception {
+        driver.close();
+        boolean[] silent = new boolean[1];
+        int[] asked = new int[1];
+        int[] unreachable = new int[] {-1};
+        MockSchemaRegistryClient honest = registry;
+        SchemaRegistryClient sometimes = (SchemaRegistryClient) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {SchemaRegistryClient.class}, (_, method, arguments) -> {
+                    if (silent[0] && arguments != null && List.of(arguments).contains(unreachable[0])) {
+                        asked[0]++;
+                        throw new IOException("connection refused");
+                    }
+                    try {
+                        return method.invoke(honest, arguments);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        start(sometimes);
+        assertThat(next(1).getRevision()).isEqualTo(1);
+
+        Schema newer = new Schema.Parser()
+                .parse(LiveRules.getClassSchema().toString().replaceFirst("\"doc\":\"[^\"]*\"", "\"doc\":\"newer\""));
+        LiveRules rules = Wire.toWire(new Ruleset(2, Limits.DEFAULT, List.of()));
+        byte[] value = Schemas.<LiveRules>serializer(registry).serialize(Topics.RULESETS, rules);
+        unreachable[0] = honest.register(Topics.RULESETS + "-value", new AvroSchema(newer));
+        ByteBuffer.wrap(value).putInt(1, unreachable[0]);
+        silent[0] = true;
+        rulesets.pipeInput("2", value);
+        assertThat(asked[0]).isPositive();
+        assertThat(next(2).getRevision()).isEqualTo(1);
+
+        silent[0] = false;
+        rulesets.pipeInput("2", value);
+        assertThat(next(3).getRevision()).isEqualTo(2);
+    }
+
+    @Test
+    void theDeviceIsAskedWithTheRulesOfTheDecision() {
+        TestOutputTopic<String, Alert> alerts = driver.createOutputTopic(
+                Topics.ALERTS, new StringDeserializer(), Schemas.<Alert>deserializer(registry));
+        for (int number = 1; number <= 3; number++) {
+            next(number);
+        }
+        publish(new Ruleset(2, Limits.DEFAULT, List.of()));
+        // An engine decided about this one when the rule was still live.
+        TestInputTopic<String, DeviceSighting> sightings = driver.createInputTopic(
+                Topics.SIGHTINGS, new StringSerializer(), Schemas.<DeviceSighting>serializer(registry));
+        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-X", "CUS-X", 1L));
+        sightings.pipeInput("DEV-1", new DeviceSighting("DEV-1", NOON, "TXN-Y", "CUS-Y", 2L));
+        assertThat(alerts.readValuesToList())
+                .singleElement()
+                .satisfies(alert -> assertThat(alert.getTransactionId()).isEqualTo("TXN-X"));
+    }
+
+    @Test
+    void devicesThatNobodyUsesAnyMoreAreForgotten() {
+        TestInputTopic<String, DeviceSighting> sightings = driver.createInputTopic(
+                Topics.SIGHTINGS, new StringSerializer(), Schemas.<DeviceSighting>serializer(registry));
+        for (int hour = 0; hour < 30; hour++) {
+            Instant at = NOON.plus(Duration.ofHours(hour));
+            sightings.pipeInput("DEV-" + hour, new DeviceSighting("DEV-" + hour, at, "TXN-" + hour, "CUS-1", 1L));
+        }
+        driver.advanceWallClockTime(WatchDevices.SWEEP);
+        try (var left = driver.getKeyValueStore("devices").all()) {
+            int count = 0;
+            for (; left.hasNext(); left.next()) {
+                count++;
+            }
+            assertThat(count).isEqualTo(25);
+        }
     }
 }

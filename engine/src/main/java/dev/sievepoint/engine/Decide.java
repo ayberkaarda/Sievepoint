@@ -48,7 +48,11 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
                 context.forward(
                         message.withKey((Object) payment.device())
                                 .withValue(new DeviceSighting(
-                                        payment.device(), payment.at(), payment.id(), payment.customer())),
+                                        payment.device(),
+                                        payment.at(),
+                                        payment.id(),
+                                        payment.customer(),
+                                        decided.decision().revision())),
                         EngineTopology.SIGHTINGS);
             }
             case Verdict.Repeated _ -> {

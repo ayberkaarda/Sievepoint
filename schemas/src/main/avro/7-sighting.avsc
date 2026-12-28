@@ -7,6 +7,7 @@
     { "name": "deviceId", "type": "string" },
     { "name": "occurredAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
     { "name": "transactionId", "type": "string" },
-    { "name": "customerId", "type": "string" }
+    { "name": "customerId", "type": "string" },
+    { "name": "revision", "type": "long", "default": 0, "doc": "The rules that decided. The same ones look at the device." }
   ]
 }

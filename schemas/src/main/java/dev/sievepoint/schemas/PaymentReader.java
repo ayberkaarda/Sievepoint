@@ -7,6 +7,8 @@ import dev.sievepoint.domain.Payment;
 import dev.sievepoint.schemas.TransactionReader.Malformed;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Instant;
+import java.util.Arrays;
+import org.apache.kafka.common.utils.Utils;
 
 /**
  * Makes payments out of records, or says why one is not a payment. The engine and the replay both use it, so they agree
@@ -20,8 +22,10 @@ public final class PaymentReader {
         MALFORMED,
         /** They can be read, but the values cannot be true. */
         INVALID,
-        /** The key is not the customer, so the history of the customer is on another partition. */
-        WRONG_KEY
+        /** The key is not the customer. */
+        WRONG_KEY,
+        /** The sender divides customers in another way, so the history of this one is somewhere else. */
+        WRONG_PARTITION
     }
 
     /** The record is not a payment and never will be. */
@@ -40,19 +44,23 @@ public final class PaymentReader {
     }
 
     private final TransactionReader transactions;
+    private final int partitions;
 
-    public PaymentReader(SchemaRegistryClient registry) {
+    /** @param partitions how many the topic has */
+    public PaymentReader(SchemaRegistryClient registry, int partitions) {
+        this.partitions = partitions;
         this.transactions = new TransactionReader(registry);
     }
 
     /**
      * Reads a record of the topic of transactions.
      *
+     * @param partition where the record was
      * @param received the time that the broker wrote on it
      * @throws Refused if it is not a payment
      * @throws java.io.UncheckedIOException if the registry does not answer; the same record can be read later
      */
-    public Payment read(byte[] key, byte[] value, Instant received) throws Refused {
+    public Payment read(byte[] key, byte[] value, int partition, Instant received) throws Refused {
         Payment payment;
         try {
             payment = Wire.fromWire(transactions.read(value));
@@ -62,8 +70,13 @@ public final class PaymentReader {
         } catch (InvalidPayment e) {
             throw new Refused(Reason.INVALID, e.getMessage());
         }
-        if (key == null || !payment.customer().equals(new String(key, UTF_8))) {
+        if (!Arrays.equals(key, payment.customer().getBytes(UTF_8))) {
             throw new Refused(Reason.WRONG_KEY, "the key of the record is not the customer");
+        }
+        int right = Utils.toPositive(Utils.murmur2(key)) % partitions;
+        if (partition != right) {
+            throw new Refused(
+                    Reason.WRONG_PARTITION, "the customer belongs to partition %d, not %d".formatted(right, partition));
         }
         return payment;
     }

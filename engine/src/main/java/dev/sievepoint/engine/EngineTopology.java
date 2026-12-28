@@ -25,10 +25,11 @@ final class EngineTopology {
 
     private EngineTopology() {}
 
-    static Topology create(SchemaRegistryClient registry, Clock clock) {
+    /** @param partitions how many the topic of payments has */
+    static Topology create(SchemaRegistryClient registry, Clock clock, int partitions) {
         Topology topology = new Topology()
                 .addSource(TRANSACTIONS, new ByteArrayDeserializer(), new ByteArrayDeserializer(), Topics.TRANSACTIONS)
-                .addProcessor(INTAKE, () -> new Intake(new PaymentReader(registry)), TRANSACTIONS)
+                .addProcessor(INTAKE, () -> new Intake(new PaymentReader(registry, partitions)), TRANSACTIONS)
                 .addProcessor(DECIDE, () -> new Decide(registry, clock), INTAKE)
                 .addSink(DECISIONS, Topics.DECISIONS, new StringSerializer(), Schemas.serializer(registry), DECIDE)
                 .addSink(
@@ -59,6 +60,6 @@ final class EngineTopology {
                 new ByteArrayDeserializer(),
                 Topics.RULESETS,
                 "keep-rulesets",
-                LiveRuleset.Keep::new);
+                () -> new LiveRuleset.Keep(registry));
     }
 }

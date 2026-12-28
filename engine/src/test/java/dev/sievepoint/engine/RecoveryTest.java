@@ -100,7 +100,8 @@ class RecoveryTest {
         Properties settings = EngineConfiguration.settings(new EngineProperties(
                 Infrastructure.kafka(), Infrastructure.registry(), disk.toString(), 1, 0, 1, Duration.ofMillis(50)));
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "recovery");
-        KafkaStreams streams = new KafkaStreams(EngineTopology.create(registry, Clock.systemUTC()), settings);
+        KafkaStreams streams =
+                new KafkaStreams(EngineTopology.create(registry, Clock.systemUTC(), Setup.PARTITIONS), settings);
         streams.start();
         return streams;
     }
