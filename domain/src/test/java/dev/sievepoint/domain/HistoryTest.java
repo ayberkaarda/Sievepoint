@@ -12,7 +12,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.sievepoint.domain.Condition.Velocity.Measure;
 import dev.sievepoint.domain.RuleResult.Status;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +40,35 @@ class HistoryTest {
 
     private Decision decide(Condition condition, Payment payment) {
         return ((Verdict.Decided) send(condition, payment)).decision();
+    }
+
+    @Test
+    void veryManyPaymentsDoNotOverflow() {
+        Payment first = at(Duration.ZERO);
+        Profile profile = Profile.of(first);
+        LocalDate yesterday = LocalDate.ofInstant(first.at(), ZoneOffset.UTC).minusDays(1);
+        // Ten million payments of one euro.
+        memory.save(
+                first.customer(),
+                new Profile(
+                        profile.begin(),
+                        profile.newest(),
+                        profile.devices(),
+                        new TreeMap<>(Map.of(yesterday, new Profile.Day(10_000_000, 1_000_000_000)))));
+        Payment large = new Payment(
+                "TXN-LARGE",
+                first.customer(),
+                first.card(),
+                10_000_000_000L,
+                first.currency(),
+                first.at().plusSeconds(1),
+                first.place(),
+                first.device(),
+                first.merchant());
+
+        RuleResult result = ask(UNUSUAL, large);
+        assertThat(result.status()).isEqualTo(Status.MATCHED);
+        assertThat(result.facts()).containsEntry("percent", "10000000000");
     }
 
     @Test

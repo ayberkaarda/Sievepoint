@@ -1,6 +1,7 @@
 package dev.sievepoint.domain;
 
 import dev.sievepoint.domain.RuleResult.Status;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -180,7 +181,11 @@ public final class Decider {
             return notApplicable(rule, "TOO_FEW_PAYMENTS");
         }
         // Not by the rounded mean, or a payment just below the limit could be over it.
-        long percent = payment.amountCents() * 100 * usual.payments() / usual.cents();
+        // With enough payments the product is larger than a long.
+        long percent = BigInteger.valueOf(payment.amountCents())
+                .multiply(BigInteger.valueOf(100 * usual.payments()))
+                .divide(BigInteger.valueOf(usual.cents()))
+                .longValueExact();
         return result(
                 rule,
                 percent >= spending.atLeastPercent(),
