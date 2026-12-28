@@ -1,4 +1,4 @@
-# One file for all programs: docker build --build-arg PROGRAM=engine|generator
+# One file for all programs: docker build --build-arg PROGRAM=engine|generator|server
 FROM eclipse-temurin:25-jdk AS build
 ARG PROGRAM
 WORKDIR /src
@@ -8,6 +8,7 @@ COPY domain domain
 COPY engine engine
 COPY generator generator
 COPY schemas schemas
+COPY server server
 RUN --mount=type=cache,target=/root/.gradle,sharing=locked ./gradlew --no-daemon --console=plain :$PROGRAM:bootJar \
     && java -Djarmode=tools -jar $PROGRAM/build/libs/$PROGRAM-*.jar extract --layers --launcher --destination /layers
 

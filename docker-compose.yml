@@ -55,6 +55,25 @@ services:
       start_period: 60s
       retries: 20
 
+  # Not published on the host. Use `docker compose exec postgres psql -U postgres sievepoint` to look inside.
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: sievepoint
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SIEVEPOINT_DB_SUPERUSER_PASSWORD:-superuser-change-me}
+      SIEVEPOINT_DB_OWNER_PASSWORD: ${SIEVEPOINT_DB_OWNER_PASSWORD:-owner-change-me}
+      SIEVEPOINT_DB_APP_PASSWORD: ${SIEVEPOINT_DB_APP_PASSWORD:-app-change-me}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./scripts/db/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs the init script listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d sievepoint"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
   # Creates topics, registers schemas and exits.
   setup:
     image: sievepoint-engine
@@ -70,16 +89,37 @@ services:
       registry:
         condition: service_healthy
 
-  engine:
-    image: sievepoint-engine
+  # Applies the migrations and exits. Only this container knows the password of the schema owner.
+  migrate:
+    image: sievepoint-server
+    build:
+      context: .
+      args:
+        PROGRAM: server
+    command: ["migrate"]
+    environment:
+      SIEVEPOINT_DB_URL: jdbc:postgresql://postgres:5432/sievepoint
+      SIEVEPOINT_DB_OWNER: sievepoint_owner
+      SIEVEPOINT_DB_OWNER_PASSWORD: ${SIEVEPOINT_DB_OWNER_PASSWORD:-owner-change-me}
+      # The key that everybody can read here is only used if you say nothing. Empty means a random one, shown once.
+      SIEVEPOINT_ADMIN_KEY: ${SIEVEPOINT_ADMIN_KEY-demo-admin-key-change-me-0123456789}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    image: sievepoint-server
     restart: unless-stopped
     environment:
       <<: *connections
-      SIEVEPOINT_STATE: /state
+      SIEVEPOINT_DB_URL: jdbc:postgresql://postgres:5432/sievepoint
+      SIEVEPOINT_DB_PASSWORD: ${SIEVEPOINT_DB_APP_PASSWORD:-app-change-me}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
-    volumes:
-      - state:/state
+    ports:
+      - "127.0.0.1:${SIEVEPOINT_PORT:-8080}:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       setup:
         condition: service_completed_successfully
     healthcheck: &health
@@ -92,6 +132,21 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 20
+
+  # Waits until the server has published the first rules.
+  engine:
+    image: sievepoint-engine
+    restart: unless-stopped
+    environment:
+      <<: *connections
+      SIEVEPOINT_STATE: /state
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    volumes:
+      - state:/state
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck: *health
 
   # Invented customers: a month of the past at once, then in real time.
   generator:
@@ -112,4 +167,5 @@ services:
 
 volumes:
   kafka:
+  postgres:
   state:
