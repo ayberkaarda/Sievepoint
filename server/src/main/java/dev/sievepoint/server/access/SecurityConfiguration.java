@@ -48,7 +48,7 @@ class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers("/v1/keys/**")
                         .hasRole(Role.ADMIN.name())
-                        .requestMatchers(HttpMethod.POST, "/v1/cases/**", "/v1/replays")
+                        .requestMatchers("/v1/cases/**", "/v1/replays/**")
                         .hasRole(Role.ANALYST.name())
                         .requestMatchers(HttpMethod.GET, "/v1/**")
                         .hasRole(Role.READER.name())
