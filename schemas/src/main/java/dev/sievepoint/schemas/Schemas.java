@@ -25,7 +25,9 @@ public final class Schemas {
             Topics.TRANSACTIONS, new Transaction(),
             Topics.DECISIONS, new Decision(),
             Topics.RULESETS, new LiveRules(),
-            Topics.LABELS, new FraudLabel());
+            Topics.LABELS, new FraudLabel(),
+            Topics.SIGHTINGS, new DeviceSighting(),
+            Topics.ALERTS, new Alert());
 
     static {
         trustOwnClasses();

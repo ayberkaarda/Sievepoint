@@ -103,6 +103,7 @@ public final class Decider {
             case Condition.Travel travel -> travel(rule, travel, payment);
             case Condition.NewDevice _ -> device(rule, payment, profile);
             case Condition.Spending spending -> spending(rule, spending, payment, profile);
+            case Condition.SharedDevice _ -> notApplicable(rule, "ASKED_LATER");
         };
     }
 

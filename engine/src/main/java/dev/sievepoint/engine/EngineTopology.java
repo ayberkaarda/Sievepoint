@@ -1,5 +1,6 @@
 package dev.sievepoint.engine;
 
+import dev.sievepoint.schemas.DeviceSighting;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
@@ -17,6 +18,7 @@ final class EngineTopology {
     static final String DECIDE = "decide";
     static final String DEAD_LETTERS = "dead-letters";
     static final String DECISIONS = "decisions";
+    static final String SIGHTINGS = "sightings";
     private static final String INTAKE = "intake";
     private static final String TRANSACTIONS = "transactions";
 
@@ -35,6 +37,17 @@ final class EngineTopology {
                         new ByteArraySerializer(),
                         INTAKE,
                         DECIDE);
+        // The device is another key than the customer, so these payments go through Kafka once more.
+        topology.addSink(SIGHTINGS, Topics.SIGHTINGS, new StringSerializer(), Schemas.serializer(registry), DECIDE)
+                .addSource(
+                        "sightings-by-device",
+                        new StringDeserializer(),
+                        Schemas.<DeviceSighting>deserializer(registry),
+                        Topics.SIGHTINGS)
+                .addProcessor("watch-devices", () -> new WatchDevices(registry), "sightings-by-device")
+                .addStateStore(WatchDevices.store(), "watch-devices")
+                .addSink(
+                        "alerts", Topics.ALERTS, new StringSerializer(), Schemas.serializer(registry), "watch-devices");
         for (StoreBuilder<?> store : StoredMemory.stores()) {
             topology.addStateStore(store, DECIDE);
         }

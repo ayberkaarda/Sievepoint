@@ -25,6 +25,9 @@ public record Ruleset(long revision, Limits limits, List<Rule> rules, List<Rule>
         if (shadows.stream().anyMatch(rules::contains)) {
             throw new IllegalArgumentException("a version cannot be live and in shadow");
         }
+        if (shadows.stream().anyMatch(rule -> rule.condition() instanceof Condition.SharedDevice)) {
+            throw new IllegalArgumentException("a rule about shared devices is never part of a score");
+        }
     }
 
     /** A set without shadows. */
@@ -58,6 +61,7 @@ public record Ruleset(long revision, Limits limits, List<Rule> rules, List<Rule>
                                 new Condition.Velocity(Condition.Velocity.Measure.COUNT, 5, Duration.ofMinutes(10))),
                         new Rule("amount", 1, 15, new Condition.Amount(1_000_00)),
                         new Rule("spending", 1, 25, new Condition.Spending(500, 5)),
-                        new Rule("new-device", 1, 15, new Condition.NewDevice())));
+                        new Rule("new-device", 1, 15, new Condition.NewDevice()),
+                        new Rule("shared-device", 1, 25, new Condition.SharedDevice(4, Duration.ofHours(24)))));
     }
 }

@@ -13,6 +13,9 @@ import org.apache.kafka.common.utils.Bytes;
  */
 record HistoryKey(String customer, Instant at, String id) {
 
+    /** Later than every payment can be. */
+    static final Instant END_OF_TIME = Instant.ofEpochMilli(Long.MAX_VALUE);
+
     /** Behind every ID: this byte does not occur in UTF-8. */
     private static final byte LAST = (byte) 0xff;
 

@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "DeviceSighting",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "A decided payment under the key of its device. Engines write it for each other.",
+  "fields": [
+    { "name": "deviceId", "type": "string" },
+    { "name": "occurredAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    { "name": "transactionId", "type": "string" },
+    { "name": "customerId", "type": "string" }
+  ]
+}

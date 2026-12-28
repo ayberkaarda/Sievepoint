@@ -14,7 +14,8 @@ public final class Conditions {
         VELOCITY,
         TRAVEL,
         NEW_DEVICE,
-        SPENDING
+        SPENDING,
+        SHARED_DEVICE
     }
 
     private Conditions() {}
@@ -26,6 +27,7 @@ public final class Conditions {
             case Condition.Travel _ -> Kind.TRAVEL;
             case Condition.NewDevice _ -> Kind.NEW_DEVICE;
             case Condition.Spending _ -> Kind.SPENDING;
+            case Condition.SharedDevice _ -> Kind.SHARED_DEVICE;
         };
     }
 
@@ -46,6 +48,10 @@ public final class Conditions {
                 Map.of(
                         "atLeastPercent", Integer.toString(spending.atLeastPercent()),
                         "minPayments", Integer.toString(spending.minPayments()));
+            case Condition.SharedDevice shared ->
+                Map.of(
+                        "customers", Integer.toString(shared.customers()),
+                        "windowSeconds", Long.toString(shared.window().toSeconds()));
         };
     }
 
@@ -66,6 +72,9 @@ public final class Conditions {
             case TRAVEL -> new Condition.Travel(given.integer("overKmh"), given.integer("fromKm"));
             case NEW_DEVICE -> new Condition.NewDevice();
             case SPENDING -> new Condition.Spending(given.integer("atLeastPercent"), given.integer("minPayments"));
+            case SHARED_DEVICE ->
+                new Condition.SharedDevice(
+                        given.integer("customers"), Duration.ofSeconds(given.number("windowSeconds")));
         };
         if (!parameters.keySet().equals(parameters(condition).keySet())) {
             throw new IllegalArgumentException("%s has the parameters %s and no others"

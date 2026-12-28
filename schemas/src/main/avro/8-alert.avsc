@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "Alert",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "Something that was found after the decision and that a person should look at. The key of the record is the customer.",
+  "fields": [
+    { "name": "transactionId", "type": "string" },
+    { "name": "customerId", "type": "string" },
+    { "name": "occurredAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    { "name": "revision", "type": "long", "doc": "The set of rules that was live" },
+    { "name": "result", "type": "RuleResult" }
+  ]
+}

@@ -42,6 +42,9 @@ final class Setup {
                     topic(Topics.DECISIONS, PARTITIONS, replication),
                     topic(Topics.DEAD_LETTERS, 1, replication),
                     topic(Topics.LABELS, 1, replication),
+                    // Read at once. A week is for an engine that was away.
+                    topic(Topics.SIGHTINGS, PARTITIONS, replication, Duration.ofDays(7)),
+                    topic(Topics.ALERTS, 1, replication),
                     // Only the newest set matters, and it has to stay for as long as it is live.
                     new NewTopic(Topics.RULESETS, 1, replication)
                             .configs(Map.of(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_COMPACT)));
@@ -55,10 +58,14 @@ final class Setup {
     }
 
     private static NewTopic topic(String name, int partitions, short replication) {
+        return topic(name, partitions, replication, KEPT);
+    }
+
+    private static NewTopic topic(String name, int partitions, short replication, Duration kept) {
         return new NewTopic(name, partitions, replication)
                 .configs(Map.of(
                         TopicConfig.RETENTION_MS_CONFIG,
-                        Long.toString(KEPT.toMillis()),
+                        Long.toString(kept.toMillis()),
                         // The time of the broker, whatever the sender says. Old payments are not deleted at once, and
                         // nobody can move the moment in which we heard of a payment.
                         TopicConfig.MESSAGE_TIMESTAMP_TYPE_CONFIG,

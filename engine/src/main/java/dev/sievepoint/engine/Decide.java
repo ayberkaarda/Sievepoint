@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import dev.sievepoint.domain.Decider;
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Verdict;
+import dev.sievepoint.schemas.DeviceSighting;
 import dev.sievepoint.schemas.Wire;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Clock;
@@ -44,6 +45,11 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
                         message.withKey((Object) message.key())
                                 .withValue(Wire.toWire(decided.decision(), received, clock.instant())),
                         EngineTopology.DECISIONS);
+                context.forward(
+                        message.withKey((Object) payment.device())
+                                .withValue(new DeviceSighting(
+                                        payment.device(), payment.at(), payment.id(), payment.customer())),
+                        EngineTopology.SIGHTINGS);
             }
             case Verdict.Repeated _ -> {
                 // The decision is in the topic already.

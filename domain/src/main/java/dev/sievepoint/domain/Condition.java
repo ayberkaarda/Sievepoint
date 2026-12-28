@@ -73,6 +73,23 @@ public sealed interface Condition {
         }
     }
 
+    /**
+     * The device paid for many customers within a short time. Asked after the decision, because the payments of other
+     * customers are elsewhere. See {@link DeviceWatch}.
+     */
+    record SharedDevice(int customers, Duration window) implements Condition {
+
+        public SharedDevice {
+            within("customers", customers, 2, 1_000);
+            within("window in seconds", window.toSeconds(), 1, Grace.LONGEST_WINDOW.toSeconds());
+        }
+
+        @Override
+        public boolean needsHistory() {
+            return false;
+        }
+    }
+
     private static void within(String name, long value, long lowest, long highest) {
         if (value < lowest || value > highest) {
             throw new IllegalArgumentException("%s must be between %d and %d".formatted(name, lowest, highest));

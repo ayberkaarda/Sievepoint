@@ -113,7 +113,7 @@ public final class Wire {
                 .toList();
     }
 
-    private static RuleResult toWire(dev.sievepoint.domain.RuleResult result) {
+    public static RuleResult toWire(dev.sievepoint.domain.RuleResult result) {
         return new RuleResult(
                 result.ruleId(),
                 result.version(),
