@@ -11,8 +11,11 @@ export interface Change {
   from: string;
   to: string;
   payments: number;
-  /** Those that only one of the two matched. The others differ because of the points. */
-  disagreed: number;
+  /**
+   * Those that only one of the two matched. The others differ because of the points. A replay does not count it, because
+   * its report has the outcomes and the matches apart.
+   */
+  disagreed?: number;
   why: string;
 }
 
@@ -21,6 +24,8 @@ export interface Compared {
   candidate: number;
   /** The one that decided. A replay can cover several, so it has no number there. */
   live: string;
+  /** No version was live, so there is nothing that the candidate could disagree with. */
+  alone: boolean;
   payments: number;
   both: Counted;
   onlyLive: Counted;
@@ -40,6 +45,7 @@ export function ofShadow(
   return {
     candidate: view.candidate,
     live,
+    alone: view.live === null,
     payments: view.payments,
     both: view.both,
     onlyLive: view.onlyLive,
@@ -89,7 +95,7 @@ export function ofReplay(version: number, report: ReplayReport): Compared | unde
   const changes = Object.entries(comparison.outcomes)
     .map(([key, payments]) => {
       const [from = '', to = ''] = key.split('>');
-      return { from, to, payments, disagreed: payments, why: '' };
+      return { from, to, payments, why: '' };
     })
     .filter((change) => change.from !== change.to && change.payments > 0)
     .sort((a, b) => b.payments - a.payments);
@@ -97,6 +103,7 @@ export function ofReplay(version: number, report: ReplayReport): Compared | unde
   return {
     candidate: version,
     live: 'the live version',
+    alone: false,
     payments: [both, onlyLive, onlyCandidate, neither].reduce((sum, part) => sum + part.payments, 0),
     both,
     onlyLive,
@@ -112,6 +119,14 @@ export function changed(compared: Compared): number {
 
 export function disagreements(compared: Compared): number {
   return compared.onlyLive.payments + compared.onlyCandidate.payments;
+}
+
+/** How many of the changed outcomes are disagreements, if that was counted. */
+export function amongDisagreements(compared: Compared): number | undefined {
+  return compared.changes.reduce<number | undefined>(
+    (sum, { disagreed }) => (sum === undefined || disagreed === undefined ? undefined : sum + disagreed),
+    0,
+  );
 }
 
 /** How many would have got a milder outcome, and how many a stricter one. */

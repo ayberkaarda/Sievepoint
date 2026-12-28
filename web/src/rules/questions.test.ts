@@ -6,6 +6,7 @@ const NOTHING = { payments: 0, fraud: 0 };
 const COMPARED: Compared = {
   live: 'v4',
   candidate: 5,
+  alone: false,
   payments: 184_220,
   both: NOTHING,
   onlyLive: { payments: 50, fraud: 2 },
