@@ -5,9 +5,14 @@ import static dev.sievepoint.engine.Transactions.payment;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.sievepoint.domain.Decider;
+import dev.sievepoint.domain.HeapMemory;
 import dev.sievepoint.domain.Payment;
+import dev.sievepoint.domain.Place;
 import dev.sievepoint.domain.Ruleset;
+import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.Lateness;
 import dev.sievepoint.schemas.Outcome;
 import dev.sievepoint.schemas.RuleStatus;
 import dev.sievepoint.schemas.Schemas;
@@ -18,7 +23,10 @@ import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
+import java.util.Random;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -69,9 +77,9 @@ class EngineTopologyTest {
     private void expectDeadLetter(byte[] value, String reason) {
         TestRecord<byte[], byte[]> letter = deadLetters.readRecord();
         assertThat(letter.value()).isEqualTo(value);
-        assertThat(new String(letter.headers().lastHeader(Intake.REASON).value(), UTF_8))
+        assertThat(new String(letter.headers().lastHeader(DeadLetters.REASON).value(), UTF_8))
                 .isEqualTo(reason);
-        assertThat(new String(letter.headers().lastHeader(Intake.ORIGIN).value(), UTF_8))
+        assertThat(new String(letter.headers().lastHeader(DeadLetters.ORIGIN).value(), UTF_8))
                 .isEqualTo("transactions-0@0");
         assertThat(decisions.isEmpty()).isTrue();
     }
@@ -86,7 +94,9 @@ class EngineTopologyTest {
         assertThat(decision.getScore()).isEqualTo(15);
         assertThat(decision.getReceivedAt()).isEqualTo(NOON.plusSeconds(2));
         assertThat(decision.getDecidedAt()).isEqualTo(DECIDED);
-        assertThat(decision.getResults()).singleElement().satisfies(result -> {
+        assertThat(decision.getLateness()).isEqualTo(Lateness.ON_TIME);
+        assertThat(decision.getResults()).hasSize(5).first().satisfies(result -> {
+            assertThat(result.getRuleId()).isEqualTo("amount");
             assertThat(result.getStatus()).isEqualTo(RuleStatus.MATCHED);
             assertThat(result.getFacts()).containsEntry("amountCents", "100001");
         });
@@ -128,5 +138,62 @@ class EngineTopologyTest {
         transactions.pipeInput("CUS-1", new byte[0], NOON);
         transactions.pipeInput("CUS-1", bytes(payment("TXN-1", "CUS-1", 1)), NOON);
         assertThat(decisions.readValue().getTransaction().getId()).isEqualTo("TXN-1");
+    }
+
+    @Test
+    void aRepeatedPaymentHasOneDecision() {
+        byte[] value = bytes(payment("TXN-1", "CUS-1", 1));
+        transactions.pipeInput("CUS-1", value, NOON);
+        transactions.pipeInput("CUS-1", value, NOON.plusSeconds(9));
+
+        assertThat(decisions.readValuesToList()).hasSize(1);
+        assertThat(deadLetters.isEmpty()).isTrue();
+    }
+
+    @Test
+    void theSameIdWithAnotherAmountIsPutAside() {
+        transactions.pipeInput("CUS-1", bytes(payment("TXN-1", "CUS-1", 1)), NOON);
+        byte[] other = bytes(payment("TXN-1", "CUS-1", 2));
+        transactions.pipeInput("CUS-1", other, NOON);
+
+        assertThat(decisions.readValuesToList()).hasSize(1);
+        TestRecord<byte[], byte[]> letter = deadLetters.readRecord();
+        assertThat(letter.value()).isEqualTo(other);
+        assertThat(new String(letter.key(), UTF_8)).isEqualTo("CUS-1");
+        assertThat(new String(letter.headers().lastHeader(DeadLetters.REASON).value(), UTF_8))
+                .isEqualTo("CONFLICT");
+    }
+
+    /** The state on the disk has to answer like the simple one on the heap, whatever comes. */
+    @Test
+    void theStoreAnswersLikeTheHeap() {
+        Random random = new Random(20261228);
+        Decider expected = new Decider(new HeapMemory());
+        List<Decision> decided = new ArrayList<>();
+        Instant received = NOON;
+        for (int number = 0; number < 3_000; number++) {
+            received = received.plusSeconds(random.nextInt(100));
+            // Some are late, some too late, and some have the time of another one.
+            Instant at = received.minusSeconds(random.nextInt(20) == 0 ? random.nextInt(900) : random.nextInt(3));
+            Payment payment = new Payment(
+                    "TXN-" + number,
+                    "CUS-" + random.nextInt(12),
+                    "CRD-1",
+                    1 + random.nextInt(200_000),
+                    "EUR",
+                    at,
+                    random.nextInt(10) == 0
+                            ? new Place("Lisbon", "PT", 38.7223, -9.1393)
+                            : new Place("Berlin", "DE", 52.52, 13.405),
+                    "DEV-" + random.nextInt(60),
+                    "MER-1");
+            transactions.pipeInput(payment.customer(), bytes(payment), received);
+            Verdict.Decided verdict = (Verdict.Decided) expected.decide(payment, Ruleset.initial());
+            decided.add(Wire.toWire(verdict.decision(), received, DECIDED));
+        }
+
+        assertThat(decisions.readValuesToList()).isEqualTo(decided);
+        assertThat(decided).extracting(Decision::getLateness).contains(Lateness.LATE, Lateness.TOO_LATE);
+        assertThat(decided).extracting(Decision::getOutcome).contains(Outcome.values());
     }
 }
