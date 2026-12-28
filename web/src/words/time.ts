@@ -75,7 +75,7 @@ export function period({ from, until }: Period, now = new Date()): string {
   if (until === null) return `from ${moment(from, now)}`;
   const seconds = (Date.parse(until) - Date.parse(from)) / 1000;
   if (seconds < MINUTE) return `${moment(from, now)} for less than a minute`;
-  if (sameDay(from, until)) return `${day(from, now)} ${clock(from)} to ${clock(until)}`;
+  if (sameDay(from, until)) return `${moment(from, now)} to ${clock(until)}`;
   if (seconds < 2 * DAY) return `${day(from, now)} ${clock(from)} to ${day(until, now)} ${clock(until)}`;
   const sameMonth = from.slice(0, 7) === until.slice(0, 7);
   return `${sameMonth ? String(new Date(from).getUTCDate()) : day(from, now)} to ${day(until, now)}`;

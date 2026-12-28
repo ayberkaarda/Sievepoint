@@ -122,11 +122,14 @@ export function direction(compared: Compared): { milder: number; stricter: numbe
   return { stricter, milder: changed(compared) - stricter };
 }
 
-/** One line for a confirmation. */
-export function effect(compared: Compared): string {
+/** One line for a confirmation. If the live version of then comes back, "milder" would be the wrong way around. */
+export function effect(compared: Compared, back = false): string {
   const all = changed(compared);
   if (compared.payments === 0) return 'The shadow run has not seen a payment yet.';
   if (all === 0) return `In the shadow run, all ${count(compared.payments)} payments kept their outcome.`;
+  if (back) {
+    return `In the shadow run, these two versions gave ${count(all)} of ${count(compared.payments)} payments a different outcome.`;
+  }
   const { milder, stricter } = direction(compared);
   const which =
     milder === 0

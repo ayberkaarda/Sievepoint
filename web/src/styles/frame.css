@@ -206,6 +206,7 @@ sp-who .name {
 
 .circumstances p {
   max-width: 64ch;
+  text-wrap: pretty;
 }
 
 .circumstances p:first-child {

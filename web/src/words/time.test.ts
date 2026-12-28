@@ -42,7 +42,7 @@ describe('times', () => {
     const text = (from: string, until: string | null) => period({ from, until }, NOW);
     expect(text('2026-12-28T14:40:00Z', null)).toBe('from 14:40');
     expect(text('2026-12-28T04:03:46.05Z', '2026-12-28T04:03:46.09Z')).toBe('04:03 for less than a minute');
-    expect(text('2026-12-28T04:03:00Z', '2026-12-28T09:10:00Z')).toBe('28 Dec 04:03 to 09:10');
+    expect(text('2026-12-28T04:03:00Z', '2026-12-28T09:10:00Z')).toBe('04:03 to 09:10');
     expect(text('2026-12-26T22:00:00Z', '2026-12-28T01:00:00Z')).toBe('26 Dec 22:00 to 28 Dec 01:00');
     expect(text('2026-06-09T10:00:00Z', '2026-06-11T12:00:00Z')).toBe('9 to 11 Jun');
     expect(text('2026-04-14T10:00:00Z', '2026-06-09T12:00:00Z')).toBe('14 Apr to 9 Jun');
@@ -62,6 +62,6 @@ describe('times', () => {
       { from: '2026-12-28T04:00:00Z', until: '2026-12-28T05:00:00Z' },
       { from: '2026-12-28T06:00:00Z', until: null },
     ];
-    expect(periods(back, NOW)).toBe('28 Dec 04:00 to 05:00, and again from 06:00');
+    expect(periods(back, NOW)).toBe('04:00 to 05:00, and again from 06:00');
   });
 });

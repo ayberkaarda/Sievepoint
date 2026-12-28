@@ -38,6 +38,13 @@ describe('The question before a change', () => {
     expect(ask.effect).toContain('so nobody has counted how many outcomes would change');
   });
 
+  it('does not call the way back milder or stricter, because the numbers are about the way there', () => {
+    const now = travel({ liveVersion: 5, shadowVersion: null, rollBackTo: 4 });
+    expect(question('roll-back', now, 4, COMPARED).effect).toBe(
+      'In the shadow run, these two versions gave 68 of 184,220 payments a different outcome.',
+    );
+  });
+
   it('says whose comparison ends when another version goes in shadow', () => {
     expect(question('shadow', travel(), 2, COMPARED).effect).toContain('It takes the place of v5');
   });
