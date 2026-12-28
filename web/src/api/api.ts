@@ -3,6 +3,7 @@ import { inject, Service } from '@angular/core';
 import { firstValueFrom, timeout, type Observable } from 'rxjs';
 import { Failure } from './failure';
 import type {
+  AddedView,
   CasesView,
   CaseView,
   ComparisonView,
@@ -76,11 +77,15 @@ export class Api {
     return this.get(`/rules/${encodeURIComponent(id)}`);
   }
 
-  comparison(id: string, version: number): Promise<ComparisonView> {
-    return this.get(`/rules/${encodeURIComponent(id)}/versions/${String(version)}/comparison`);
+  /** @param live the version that it ran beside, or 0 if the rule was not live. Without it: the last one */
+  comparison(id: string, version: number, live?: number): Promise<ComparisonView> {
+    return this.get(
+      `/rules/${encodeURIComponent(id)}/versions/${String(version)}/comparison`,
+      live === undefined ? {} : { live: String(live) },
+    );
   }
 
-  addVersion(id: string, points: number, parameters: Parameters, note: string): Promise<RuleView> {
+  addVersion(id: string, points: number, parameters: Parameters, note: string): Promise<AddedView> {
     return this.post(`/rules/${encodeURIComponent(id)}/versions`, { points, parameters, note });
   }
 

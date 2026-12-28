@@ -44,9 +44,7 @@ export class ReplaysPage {
     (row) => (row?.state === 'QUEUED' || row?.state === 'RUNNING' ? 1_000 : undefined),
   );
 
-  protected readonly form = computed(
-    () => this.id() === 'new' || (this.id() === '' && this.list.value()?.length === 0),
-  );
+  protected readonly form = computed(() => this.id() === 'new');
   protected readonly missing = computed(
     () =>
       this.one.trouble()?.status === 404 ||
@@ -74,9 +72,11 @@ export class ReplaysPage {
 
   constructor() {
     effect(() => {
-      const newest = this.list.value()?.[0];
-      if (this.id() !== '' || !newest) return;
-      untracked(() => void this.router.navigate(['/replays', newest.id], { replaceUrl: true }));
+      const rows = this.list.value();
+      if (this.id() !== '' || !rows) return;
+      // The form has an address of its own, so it stays when somebody else starts the first one.
+      const to = rows[0]?.id ?? 'new';
+      untracked(() => void this.router.navigate(['/replays', to], { replaceUrl: true }));
     });
     // The list says the same as the page next to it.
     effect(() => {
@@ -93,7 +93,7 @@ export class ReplaysPage {
   }
 
   protected started(row: ReplayRow): void {
-    this.list.set([row, ...(this.list.value() ?? [])]);
+    this.list.set([row, ...(this.list.value() ?? []).filter((one) => one.id !== row.id)]);
     void this.router.navigate(['/replays', row.id]);
   }
 

@@ -13,7 +13,8 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
 
-    location /v1/ {
+    # Before every pattern below, because the ID of a payment may look like the name of a file.
+    location ^~ /v1/ {
         proxy_pass $api;
         # A change that got no answer may have happened.
         proxy_next_upstream off;
@@ -29,7 +30,8 @@ server {
         try_files $uri =404;
     }
 
-    location ~ "-[A-Z0-9]{8}\.(js|css)$" {
+    # Only next to index.html: "/payments/7-ABCDEFGH.js" is a page.
+    location ~ "^/[^/]+-[A-Z0-9]{8}\.(js|css)$" {
         expires 1y;
         try_files $uri =404;
     }

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { CONSOLE } from './e2e/address';
 
 const CHANGES = 'changes.spec.ts';
 const WIDE = { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } };
@@ -10,7 +11,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env['CI'],
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: process.env['CONSOLE_URL'] ?? 'http://localhost:3000', trace: 'retain-on-failure' },
+  // The report is uploaded, and a trace has every request in it, with the key.
+  use: { baseURL: CONSOLE, trace: 'off', screenshot: 'only-on-failure' },
   projects: [
     {
       name: 'phone',

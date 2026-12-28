@@ -17,6 +17,8 @@ export class CaseList {
   private readonly document = inject(DOCUMENT);
   private timer: ReturnType<typeof setTimeout> | undefined;
   private run = 0;
+  /** Somebody has left the page or signed out. What is still on its way must not begin anything new. */
+  private left = false;
   private next: string | null = null;
 
   readonly show = signal<Show>('OPEN');
@@ -49,6 +51,7 @@ export class CaseList {
     };
     this.document.addEventListener('visibilitychange', seen);
     inject(DestroyRef).onDestroy(() => {
+      this.left = true;
       this.run++;
       clearTimeout(this.timer);
       this.document.removeEventListener('visibilitychange', seen);
@@ -57,12 +60,14 @@ export class CaseList {
 
   /** Begins again at the top. */
   async load(show: Show = this.show()): Promise<void> {
+    if (this.left) return;
     const mine = ++this.run;
     clearTimeout(this.timer);
     if (show !== this.show()) this.items.set(undefined);
     this.show.set(show);
     try {
       const view = await this.api.cases(show);
+      if (mine !== this.run) return;
       const any = view.items.length > 0 || (await this.api.cases('ALL')).items.length > 0;
       if (mine !== this.run) return;
       this.items.set(view.items);
@@ -81,7 +86,7 @@ export class CaseList {
 
   private wait(): void {
     clearTimeout(this.timer);
-    if (!this.document.hidden) this.timer = setTimeout(() => void this.poll(), EVERY);
+    if (!this.left && !this.document.hidden) this.timer = setTimeout(() => void this.poll(), EVERY);
   }
 
   /** Looks at the newest ones without changing the order of what is there. */
@@ -168,7 +173,7 @@ export class CaseList {
     this.turning.set(true);
     try {
       const view = await this.api.cases(show, after);
-      if (show !== this.show() || after !== this.next) return false;
+      if (this.left || show !== this.show() || after !== this.next) return false;
       const known = new Set((this.items() ?? []).map((item) => item.transactionId));
       this.items.update((items) => [
         ...(items ?? []),
@@ -193,6 +198,7 @@ export class CaseList {
       if (next) return this.turnToItem(next);
       if (this.next === null || !(await this.more())) break;
     }
+    if (this.left) return undefined;
     const above = (this.items() ?? []).find((item) => item.verdict === null && item.transactionId !== id);
     if (above) return this.turnToItem(above);
     await this.load('OPEN');

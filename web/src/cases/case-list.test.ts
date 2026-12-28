@@ -104,6 +104,21 @@ describe('The list of cases', () => {
     expect(list.page()[0]?.verdict).toBe('FRAUD');
   });
 
+  it('does not begin again when somebody signs out while an older page is on its way', async () => {
+    items(100, 51).forEach(({ transactionId }) => {
+      list.put({ transactionId, verdict: 'FRAUD', version: 1 });
+    });
+    let send: (view: CasesView) => void = () => undefined;
+    cases.mockReturnValueOnce(new Promise((resolve) => (send = resolve)));
+    const next = list.nextOpen('TXN-51');
+    TestBed.resetTestingModule();
+    cases.mockClear();
+    send({ open: 0, items: [], next: null });
+    expect(await next).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(cases).not.toHaveBeenCalled();
+  });
+
   it('asks for nothing after the page was left', async () => {
     TestBed.resetTestingModule();
     cases.mockClear();

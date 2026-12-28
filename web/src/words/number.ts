@@ -15,10 +15,12 @@ export function many(value: number, one: string, more = `${one}s`): string {
   return `${count(value)} ${value === 1 ? one : more}`;
 }
 
-/** 500 percent is "5", and 1234 is "12.3". Cut and not rounded, so nothing looks as if it had reached a limit. */
+/** 500 percent is "5", and 505 is "5.05". Nothing is left out, because two limits can differ by one percent. */
 export function times(percent: number): string {
-  const tenths = Math.floor(percent / 10) / 10;
-  return tenths >= 100 ? count(Math.floor(tenths)) : String(tenths);
+  const rest = String(percent % 100)
+    .padStart(2, '0')
+    .replace(/0+$/, '');
+  return `${count(Math.floor(percent / 100))}${rest === '' ? '' : `.${rest}`}`;
 }
 
 const NUMBER = /^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/;

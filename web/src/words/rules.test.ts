@@ -45,6 +45,16 @@ describe('rules in words', () => {
     expect(a?.map((line) => line.value)).toEqual(['900 km/h', 'any distance', '35']);
   });
 
+  it('never shows two different limits as the same one', () => {
+    const [a, b] = ['501', '509'].map((atLeastPercent) =>
+      lines('SPENDING', 35, { atLeastPercent, minPayments: '5' }),
+    );
+    expect([a?.[0]?.value, b?.[0]?.value]).toEqual(['5.01× the usual', '5.09× the usual']);
+    expect(summary('SPENDING', { atLeastPercent: '505', minPayments: '5' })).toContain(
+      '5.05× the usual amount',
+    );
+  });
+
   it('says what is wrong with a number', () => {
     const [kmh] = fields('TRAVEL', {});
     const [amount] = fields('AMOUNT', {});

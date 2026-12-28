@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { Api } from '../api/api';
 import { Failure } from '../api/failure';
 import type { ReplayRequest, ReplayRow, RuleView } from '../api/types';
@@ -69,7 +69,13 @@ const DAY = 24 * 60 * 60 * 1000;
         </p>
       </div>
       @if (trouble(); as trouble) {
-        <sp-note kind="bad" head="The replay did not start">{{ trouble.message }}</sp-note>
+        @if (trouble.unanswered) {
+          <sp-note kind="bad" head="It is not known whether the replay started"
+            >{{ trouble.message }} Look at the list of replays before you try again.</sp-note
+          >
+        } @else {
+          <sp-note kind="bad" head="The replay did not start">{{ trouble.message }}</sp-note>
+        }
       }
       <div class="buttons">
         <button spButton type="submit" [disabled]="busy()">Start the replay</button>
@@ -82,9 +88,12 @@ const DAY = 24 * 60 * 60 * 1000;
 })
 export class ReplayForm {
   private readonly api = inject(Api);
+  private readonly life = inject(DestroyRef);
   readonly rules = input.required<RuleView[]>();
   readonly cancellable = input(true);
   readonly started = output<ReplayRow>();
+  /** Nobody knows whether there is a new replay, so the page has to look again. */
+  readonly unsure = output();
   readonly cancelled = output();
 
   protected readonly withVersion = signal(false);
@@ -139,11 +148,15 @@ export class ReplayForm {
     this.busy.set(true);
     this.trouble.set(undefined);
     try {
-      this.started.emit(await this.api.startReplay(request));
+      const row = await this.api.startReplay(request);
+      if (!this.life.destroyed) this.started.emit(row);
+      // It stays busy, because the page goes on and a second click would start a second one.
     } catch (error) {
-      this.trouble.set(Failure.of(error));
-    } finally {
+      if (this.life.destroyed) return;
+      const failure = Failure.of(error);
+      this.trouble.set(failure);
       this.busy.set(false);
+      if (failure.unanswered) this.unsure.emit();
     }
   }
 }
