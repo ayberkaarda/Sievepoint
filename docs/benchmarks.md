@@ -23,11 +23,13 @@ The time begins when the payment should have been sent and ends when a reader of
 
 **The numbers move between runs.** Of three runs, the first one did not keep up with 10,000 per second: 8,126 were decided and the p99 was 5.5 seconds. That run had no warm-up. In the two after it the p99 at that rate was 116 ms and 86 ms. Nothing else was changed, and the reason was not looked for further. Twenty seconds also say nothing about a whole day.
 
-Most of the wait is the commit. The engine commits every 50 ms, and a decision can only be read afterwards. The seconds of the last run are in [throughput.csv](../load/throughput.csv).
+Most of the wait is the commit. The engine commits every 50 ms, and a decision can only be read afterwards.
+
+**What can be checked.** [throughput.csv](../load/throughput.csv) has each second of the last run: how many payments of that second got an answer, and their p50, p99 and longest wait. The column "Longest" can be read from it. The other columns come from the summary that the tool printed at the end of each rate. A percentile of 20 seconds cannot be made out of 20 percentiles, and the file does not say when the last answer came. The numbers of the earlier runs come from such summaries too, and those runs are not in the repository. Every payment got an answer in the last run, which is also only in the summary.
 
 ## Killing parts of it
 
-500 payments per second for 70 seconds, with two engines that keep a copy of each other's state. One engine, Kafka and PostgreSQL are killed with `SIGKILL` in turn.
+500 payments per second for 70 seconds, with two engines that keep a copy of each other's state. One engine, Kafka and PostgreSQL are killed with `SIGKILL` in turn. In this run the engine came back after about 15 seconds.
 
 ![How long a payment waits for its decision while parts of the system are killed](images/failures.svg)
 
@@ -48,7 +50,9 @@ Most of the wait is the commit. The engine commits every 50 ms, and a decision c
 
 PostgreSQL was killed while the engines were still catching up after Kafka, so its effect is only visible from second 58 on, where the waits are as before.
 
-Every pull request runs this test, with 200 payments per second. The seconds are in [failures.csv](../load/failures.csv).
+**What can be checked.** [failures.csv](../load/failures.csv) has each second, and the graph and the longest waits are made from it. It only has the 34,835 payments of these 70 seconds that needed an answer and got one. The table with 158,733 payments also has the history and the warm-up. It comes from `audit`, which compares the topics, and from a count in the database. Both were printed at the end and are not in the file.
+
+Every pull request runs this test, with 200 payments per second. **The script is stricter now than in the run above.** It lasts 150 seconds. The engine and PostgreSQL only come back after payments that arrived without them were decided, in each of the 12 partitions. So the numbers above are from shorter breaks than the script makes today.
 
 ## Deciding again
 
@@ -64,7 +68,7 @@ Every pull request runs this test, with 200 payments per second. The seconds are
 
 **These payments are invented, and so is the fraud.** The numbers show that the rules do what they say. They do not predict anything about real customers.
 
-5,000 customers for 30 days: 458,204 payments, 1,583 of them fraud. The rules and their limits were chosen while looking at the generator's seed 20261228, so this is another one, seed 7. An attack is everything that happened to one customer on one day, or with one device of a farm.
+5,000 customers for 30 days: 458,204 payments, 1,583 of them fraud. The rules and their limits were chosen while looking at the generator's seed 20261228, so this is another one, seed 7. An attack is everything that happened to one customer on one day, or with one device of a farm, also after midnight.
 
 | Pattern | Payments | Stopped | Became a case | Attacks | Attacks with a case |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,35 +76,36 @@ Every pull request runs this test, with 200 payments per second. The seconds are
 | Account takeover | 110 | 90.0 % | 90.9 % | 72 | 68 |
 | Spending spree | 468 | 18.4 % | 70.1 % | 70 | 70 |
 | Card testing | 497 | 54.5 % | 56.1 % | 54 | 54 |
-| Device farm | 446 | 0.0 % | 28.5 % | 71 | 62 |
+| Device farm | 446 | 0.0 % | 24.7 % | 70 | 54 |
 
 The columns with percentages are the recall. Stopped means `REVIEW` or `DECLINE`.
 
 | What was found | Payments | Fraud | Precision |
 | --- | ---: | ---: | ---: |
-| Stopped | 798 | 518 | 64.9 % |
-| Cases | 1,792 | 896 | 50.0 % |
-| Rule: shared device | 127 | 127 | 100.0 % |
+| Stopped | 799 | 518 | 64.8 % |
+| Cases | 1,777 | 879 | 49.5 % |
+| Rule: shared device | 110 | 110 | 100.0 % |
 | Rule: velocity | 471 | 468 | 99.4 % |
 | Rule: impossible travel | 75 | 62 | 82.7 % |
-| Rule: spending | 1,108 | 317 | 28.6 % |
+| Rule: spending | 1,110 | 317 | 28.6 % |
 | Rule: new device | 4,677 | 1,093 | 23.4 % |
 | Rule: amount | 249 | 47 | 18.9 % |
 
-0.61 of 1,000 honest payments were stopped.
+0.62 of 1,000 honest payments were stopped.
 
 - **Card testing** begins with four small payments that look like any others. The rule sees the fifth.
 - **Device farms** are never stopped, because the rule is asked after the decision ([ADR-0012](adr/0012-cases-and-shared-devices.md)). The first three customers of a device are not found at all.
+- **The numbers of device farms move between runs.** The month is sent at once, and the payments of a device come from different partitions, so their order is another one each time. In three runs 115, 114 and 110 payments were found, and 62, 57 and 54 attacks. The table has the last run.
 - **A spending spree** is usually only one rule, and no rule alone is enough to hold a payment. Most of these become cases.
 
 ## How to repeat it
 
 ```sh
 load/throughput.sh   # about four minutes, writes load/throughput.csv
-load/failures.sh     # about three minutes, writes load/failures.csv
+load/failures.sh     # about five minutes, writes load/failures.csv
 load/detection.sh    # about two minutes
 python load/graph.py 10 40 55
 docker compose up -d --build --wait server replay engine generator && scripts/smoke.sh
 ```
 
-The scripts in `load` start a stack of their own and remove it. The three numbers for the graph are the seconds that `failures.sh` prints. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front.
+The scripts in `load` start a stack of their own and remove it. The three numbers for the graph are the seconds that `failures.sh` prints. The ones here belong to the committed file. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front.
