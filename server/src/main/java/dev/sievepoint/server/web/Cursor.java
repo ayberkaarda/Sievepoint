@@ -12,10 +12,14 @@ public record Cursor(Instant at, String id) {
     public static Cursor parse(String text) {
         try {
             String[] parts = new String(Base64.getUrlDecoder().decode(text), StandardCharsets.UTF_8).split(" ", 2);
-            return new Cursor(Instant.parse(parts[0]), parts[1]);
+            Cursor cursor = new Cursor(Instant.parse(parts[0]), parts[1]);
+            if (Times.isPossible(cursor.at())) {
+                return cursor;
+            }
         } catch (IllegalArgumentException | DateTimeException | ArrayIndexOutOfBoundsException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_cursor", "This is not a cursor of this list.");
+            // Said below.
         }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_cursor", "This is not a cursor of this list.");
     }
 
     public String text() {

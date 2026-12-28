@@ -161,6 +161,10 @@ class ReplayTest {
                         .post("/v1/replays", Map.of("from", NOON, "until", NOON.plusNanos(1)))
                         .problem(400))
                 .isEqualTo("invalid_replay");
+        assertThat(api.admin()
+                        .post("/v1/replays", Map.of("from", "+300000-01-01T00:00:00Z"))
+                        .problem(400))
+                .isEqualTo("invalid_replay");
         assertThat(api.with("READER").post("/v1/replays", Map.of()).problem(403))
                 .isEqualTo("forbidden");
         assertThat(api.admin().get("/v1/replays/999999").problem(404)).isEqualTo("not_found");
