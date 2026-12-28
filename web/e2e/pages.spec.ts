@@ -67,7 +67,7 @@ test('a case says why it is one', async ({ page, isMobile }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     /€[\d,.]+ was (approved|held for review|declined) at \d+ points?\./,
   );
-  await expect(page.getByText(/^(APPROVE|REVIEW|DECLINE), .*limit of 40|decline limit/)).toBeVisible();
+  await expect(page.getByText(/(APPROVE|REVIEW|DECLINE), .* (review|decline) limit/)).toBeVisible();
   await expect(page.getByText('ran in shadow').first()).toBeVisible();
 
   if (isMobile) await page.getByRole('button', { name: 'All cases' }).click();
