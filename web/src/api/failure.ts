@@ -18,11 +18,19 @@ export class Failure extends Error {
     return this.status === 409;
   }
 
+  /** The answer did not arrive, so nobody knows whether a change was made. */
+  get unanswered(): boolean {
+    return this.code === 'unreachable';
+  }
+
   static of(error: unknown): Failure {
     if (error instanceof Failure) return error;
     if (error instanceof HttpErrorResponse && error.status > 0) {
       const problem = isProblem(error.error) ? error.error : undefined;
       if (problem) return new Failure(error.status, problem.code, problem.detail);
+      if (error.status < 300) {
+        return new Failure(error.status, 'unreachable', 'The answer of the server broke off.');
+      }
       return error.status >= 502 && error.status <= 504
         ? new Failure(error.status, 'unreachable', 'The server does not answer.')
         : new Failure(

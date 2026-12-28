@@ -56,9 +56,47 @@ describe('The actions of a case', () => {
     expect(changed).toHaveBeenCalledWith({ now, mine: false });
   });
 
-  it('keep the buttons when nothing was saved', async () => {
+  it('send one request, also for two clicks before anything is drawn again', async () => {
+    const mark = vi.fn(() => Promise.resolve(MARKED));
+    await show(OPEN, { mark });
+    const button = screen.getByRole('button', { name: 'Mark as fraud' });
+    button.click();
+    button.click();
+    expect(mark).toHaveBeenCalledTimes(1);
+  });
+
+  it('do not say that a mark is missing when only the answer was lost', async () => {
     const changed = await show(OPEN, {
       mark: () => Promise.reject(new Failure(0, 'unreachable', 'The server cannot be reached.')),
+      case: () => Promise.resolve(MARKED),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as fraud' }));
+    const said = (await screen.findByRole('alert')).textContent;
+    expect(said).toContain('It is not known whether your mark was saved');
+    expect(said).toContain('Look at it before you try again.');
+    expect(changed).toHaveBeenCalledWith({ now: MARKED, mine: false });
+  });
+
+  it('say nothing more after the page was left', async () => {
+    let answer: (one: CaseView) => void = () => undefined;
+    const changed = vi.fn();
+    const { fixture } = await render(CaseActions, {
+      inputs: { case: OPEN },
+      on: { changed },
+      providers: [
+        { provide: Api, useValue: { mark: () => new Promise<CaseView>((resolve) => (answer = resolve)) } },
+      ],
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as fraud' }));
+    fixture.destroy();
+    answer(MARKED);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('keep the buttons when nothing was saved', async () => {
+    const changed = await show(OPEN, {
+      mark: () => Promise.reject(new Failure(500, 'internal', 'Something went wrong.')),
     });
     await userEvent.click(screen.getByRole('button', { name: 'Mark as legitimate' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Your mark was not saved');

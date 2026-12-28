@@ -1,6 +1,7 @@
 import {
   afterNextRender,
   Component,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -17,6 +18,16 @@ import { Note } from '../ui/note';
 import { moment } from '../words/time';
 
 const WORDS = { FRAUD: 'fraud', LEGITIMATE: 'legitimate' } as const;
+
+/** What to say when a change was not made, and when nobody knows. */
+const MARK = {
+  failed: 'Your mark was not saved',
+  unsure: 'It is not known whether your mark was saved',
+};
+const UNDO = {
+  failed: 'The mark is still there',
+  unsure: 'It is not known whether the mark was taken back',
+};
 
 /** What a person says about a case. */
 @Component({
@@ -52,6 +63,7 @@ const WORDS = { FRAUD: 'fraud', LEGITIMATE: 'legitimate' } as const;
 export class CaseActions {
   private readonly api = inject(Api);
   private readonly injector = inject(Injector);
+  private readonly life = inject(DestroyRef);
   readonly case = input.required<CaseView>();
   /** The case after a change, or as it is if somebody else was faster. */
   readonly changed = output<{ now: CaseView; mine: boolean }>();
@@ -69,31 +81,34 @@ export class CaseActions {
 
   protected mark(verdict: Verdict): void {
     const { transactionId, version } = this.case();
-    void this.change(this.api.mark(transactionId, verdict, version), 'Your mark was not saved');
+    void this.change(() => this.api.mark(transactionId, verdict, version), MARK);
   }
 
   protected undo(): void {
     const { transactionId, version } = this.case();
-    void this.change(this.api.undo(transactionId, version), 'The mark is still there');
+    void this.change(() => this.api.undo(transactionId, version), UNDO);
   }
 
-  private async change(answer: Promise<CaseView>, otherwise: string): Promise<void> {
+  /** Two clicks can come before the buttons are disabled, so the second one must not send anything. */
+  private async change(send: () => Promise<CaseView>, say: typeof MARK): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.problem.set(undefined);
     try {
-      this.changed.emit({ now: await answer, mine: true });
+      const now = await send();
+      if (!this.life.destroyed) this.changed.emit({ now, mine: true });
     } catch (error) {
       const failure = Failure.of(error);
-      if (failure.conflict) await this.somebodyElse(otherwise);
-      else this.problem.set({ head: otherwise, text: `${failure.message} Try again.` });
-    } finally {
-      this.busy.set(false);
-      // The button that was pressed is gone. The next step gets the focus.
-      afterNextRender(() => (this.next() ?? this.first())?.nativeElement.focus(), {
-        injector: this.injector,
-      });
+      if (failure.conflict) await this.somebodyElse(say.failed);
+      else if (failure.unanswered) await this.unsure(say.unsure, failure);
+      else this.problem.set({ head: say.failed, text: `${failure.message} Try again.` });
     }
+    this.busy.set(false);
+    if (this.life.destroyed) return;
+    // The button that was pressed is gone. The next step gets the focus.
+    afterNextRender(() => (this.next() ?? this.first())?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   /** Shows what the case is now instead of changing it a second time. */
@@ -108,10 +123,22 @@ export class CaseActions {
             ? `${last.createdBy} took the mark back in the meantime.`
             : `${last.createdBy} marked this case as ${WORDS[last.action]} in the meantime.`;
       }
-      this.changed.emit({ now, mine: false });
+      if (!this.life.destroyed) this.changed.emit({ now, mine: false });
     } catch {
       text += ' It could not be loaded again.';
     }
     this.problem.set({ head: otherwise, text });
+  }
+
+  /** The mark may be there although the answer was lost, so the case is loaded before anybody tries again. */
+  private async unsure(head: string, failure: Failure): Promise<void> {
+    let advice = 'What you see now is up to date. Look at it before you try again.';
+    try {
+      const now = await this.api.case(this.case().transactionId);
+      if (!this.life.destroyed) this.changed.emit({ now, mine: false });
+    } catch {
+      advice = 'The case could not be loaded again. Reload the page before you try again.';
+    }
+    this.problem.set({ head, text: `${failure.message} ${advice}` });
   }
 }
