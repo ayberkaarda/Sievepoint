@@ -1,12 +1,12 @@
 package dev.sievepoint.engine;
 
-import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Clock;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.streams.Topology;
 import org.apache.kafka.streams.state.StoreBuilder;
@@ -22,11 +22,11 @@ final class EngineTopology {
 
     private EngineTopology() {}
 
-    static Topology create(SchemaRegistryClient registry, Ruleset ruleset, Clock clock) {
+    static Topology create(SchemaRegistryClient registry, Clock clock) {
         Topology topology = new Topology()
                 .addSource(TRANSACTIONS, new ByteArrayDeserializer(), new ByteArrayDeserializer(), Topics.TRANSACTIONS)
                 .addProcessor(INTAKE, () -> new Intake(new TransactionReader(registry)), TRANSACTIONS)
-                .addProcessor(DECIDE, () -> new Decide(ruleset, clock), INTAKE)
+                .addProcessor(DECIDE, () -> new Decide(registry, clock), INTAKE)
                 .addSink(DECISIONS, Topics.DECISIONS, new StringSerializer(), Schemas.serializer(registry), DECIDE)
                 .addSink(
                         DEAD_LETTERS,
@@ -38,6 +38,13 @@ final class EngineTopology {
         for (StoreBuilder<?> store : StoredMemory.stores()) {
             topology.addStateStore(store, DECIDE);
         }
-        return topology;
+        return topology.addGlobalStore(
+                LiveRuleset.store(),
+                "rulesets",
+                new StringDeserializer(),
+                new ByteArrayDeserializer(),
+                Topics.RULESETS,
+                "keep-rulesets",
+                LiveRuleset.Keep::new);
     }
 }

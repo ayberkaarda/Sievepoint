@@ -1,6 +1,5 @@
 package dev.sievepoint.engine;
 
-import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
@@ -15,7 +14,6 @@ import org.apache.kafka.streams.KafkaStreams;
 import org.apache.kafka.streams.StreamsConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.DisposableBean;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
@@ -38,18 +36,12 @@ class EngineConfiguration {
         return Schemas.client(properties.registry());
     }
 
-    @Bean(initMethod = "start", destroyMethod = "")
+    @Bean(destroyMethod = "")
     KafkaStreams streams(EngineProperties properties, SchemaRegistryClient registry, Clock clock) {
-        KafkaStreams streams =
-                new KafkaStreams(EngineTopology.create(registry, Ruleset.initial(), clock), settings(properties));
+        KafkaStreams streams = new KafkaStreams(EngineTopology.create(registry, clock), settings(properties));
         streams.setUncaughtExceptionHandler(new Restart());
         streams.setStateListener((now, before) -> log.info("The engine went from {} to {}", before, now));
         return streams;
-    }
-
-    @Bean
-    DisposableBean goodbye(KafkaStreams streams) {
-        return () -> leave(streams);
     }
 
     /** Tells the others, so that they take over at once instead of waiting for the session to end. */
@@ -89,7 +81,9 @@ class EngineConfiguration {
     HealthIndicator streamsHealthIndicator(KafkaStreams streams) {
         return () -> {
             KafkaStreams.State state = streams.state();
-            return (state.isRunningOrRebalancing() ? Health.up() : Health.down())
+            boolean fine = state.isRunningOrRebalancing();
+            // Before it starts it waits for rules, which is no reason to start it again.
+            return (fine ? Health.up() : state == KafkaStreams.State.CREATED ? Health.outOfService() : Health.down())
                     .withDetail("state", state.name())
                     .build();
         };

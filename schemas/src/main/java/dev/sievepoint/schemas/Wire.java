@@ -1,7 +1,10 @@
 package dev.sievepoint.schemas;
 
+import dev.sievepoint.domain.Limits;
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Place;
+import dev.sievepoint.domain.Rule;
+import dev.sievepoint.domain.Ruleset;
 import java.time.Instant;
 
 /** Between the classes that Avro makes and the ones that the rules use. */
@@ -58,6 +61,39 @@ public final class Wire {
                 .setRevision(decision.revision())
                 .setResults(decision.results().stream().map(Wire::toWire).toList())
                 .build();
+    }
+
+    public static LiveRules toWire(Ruleset ruleset) {
+        return new LiveRules(
+                ruleset.revision(),
+                ruleset.limits().review(),
+                ruleset.limits().decline(),
+                ruleset.rules().stream()
+                        .map(rule -> new LiveRule(
+                                rule.id(),
+                                rule.version(),
+                                rule.points(),
+                                Conditions.kind(rule.condition()).name(),
+                                Conditions.parameters(rule.condition())))
+                        .toList());
+    }
+
+    /**
+     * The rules that a record describes.
+     *
+     * @throws IllegalArgumentException if this program does not know a kind of rule, or a value is out of range
+     */
+    public static Ruleset fromWire(LiveRules live) {
+        return new Ruleset(
+                live.getRevision(),
+                new Limits(live.getReviewFrom(), live.getDeclineFrom()),
+                live.getRules().stream()
+                        .map(rule -> new Rule(
+                                rule.getRuleId(),
+                                rule.getVersion(),
+                                rule.getPoints(),
+                                Conditions.of(rule.getKind(), rule.getParameters())))
+                        .toList());
     }
 
     private static RuleResult toWire(dev.sievepoint.domain.RuleResult result) {

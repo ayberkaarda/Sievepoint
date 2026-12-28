@@ -1,6 +1,7 @@
 [versions]
 java = "25"
 spring-boot = "4.2.1"
+springdoc = "3.3.1"
 avro = "1.12.2"
 confluent = "8.4.1"
 guava = "33.7.2-jre"
@@ -13,6 +14,7 @@ snappy = "1.1.10.9"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+springdoc = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 avro = { module = "org.apache.avro:avro", version.ref = "avro" }
 avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluent" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }

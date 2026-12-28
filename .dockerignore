@@ -8,5 +8,6 @@
 !engine
 !generator
 !schemas
+!server
 **/build
 **/src/test

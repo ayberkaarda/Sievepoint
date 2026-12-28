@@ -19,7 +19,7 @@ flowchart LR
     kafka -- transactions --> engine
     subgraph sievepoint [Sievepoint]
         engine[engine: Kafka Streams, state of each customer]
-        server["server (3): API, rules, cases"]
+        server["server: API, rules, decisions"]
         domain[domain: rules without a framework]
         engine --> domain
         server --> domain
@@ -37,7 +37,7 @@ flowchart LR
 | `domain` | Rules, payments and decisions. Compiles against the JDK alone |
 | `schemas` | What is in the topics, as Avro schemas, and the way between them and the domain |
 | `engine` | Decides. A process of its own, because it grows with the partitions of the topic and must not stop when somebody uses the API ([ADR-0002](adr/0002-the-engine-is-a-process-of-its-own.md)) |
-| `server` *(3)* | The API: rules, cases, replays. The only one that uses PostgreSQL |
+| `server` | The API: rules and decisions, and cases and replays *(4)*. The only one that uses PostgreSQL |
 | `generator` | Plays customers and fraudsters from a seed, and checks from the outside that no decision is missing. Never needed in production |
 
 ## Topics
@@ -47,7 +47,7 @@ flowchart LR
 | `transactions` | customer | Payments to decide about | 12 |
 | `decisions` | customer | The payment, the outcome and the reasons | 12 |
 | `transactions-dead-letters` | as it came | Records that are not a payment, with the reason and the origin in the headers | 1 |
-| `rulesets` *(3)* | `live` | The rules that are live, always as a whole | 1 |
+| `rulesets` | `live` | The rules that are live, always as a whole | 1 |
 
 The broker writes its own time on every record. A payment has two times: `occurredAt` is when the customer paid and all rules use it, `receivedAt` is when Kafka got it.
 
@@ -86,6 +86,22 @@ A rule is a kind and some numbers, for example "amount" and "over 1,000 euros". 
 | New device | The customer has paid before, but not with this device |
 | Spending | The amount is a multiple of the usual one, which is the mean of the 30 days before |
 
+### Versions and revisions
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: add a version
+    DRAFT --> LIVE: activate
+    LIVE --> RETIRED: activate another version, or take the rule out
+    LIVE --> ROLLED_BACK: roll back
+    RETIRED --> LIVE: activate, or roll back to it
+    ROLLED_BACK --> LIVE: activate
+```
+
+At most one version of a rule is live. All live versions together with the two limits are a **revision**. Every change makes a new one, says who made it, and replaces the old one as a whole ([ADR-0008](adr/0008-versions-and-revisions.md)). Whoever changes something names the revision that they have seen, and gets `rules_changed` if somebody was faster.
+
+The server stores a revision first and sends it to the topic `rulesets` afterwards. Each engine has the whole topic in memory and looks at it before each payment, so a payment is decided with one revision and never with a half of two ([ADR-0009](adr/0009-how-rules-reach-the-engines.md)). A decision names its revision.
+
 ## The history of a customer
 
 Two stores on the disk of the instance that owns the customer, each with a copy in Kafka ([ADR-0006](adr/0006-the-history-of-a-customer.md)):
@@ -108,6 +124,22 @@ A payment is late if the same customer has a younger one already.
 
 A payment that comes again within the history is recognised by its ID and its time.
 
+## The database
+
+The server copies every decision to PostgreSQL, because nobody can look for one customer in Kafka ([ADR-0010](adr/0010-decisions-in-postgresql.md)). It works with a role that can add versions, revisions and decisions, and can neither change nor delete them. The schema belongs to another role, which only the migration uses.
+
+## Who may do what
+
+Every call of the API has a key: `Authorization: Bearer ...`. The database only has the hash of it. The name of the key is written next to every change.
+
+| Role | May |
+| --- | --- |
+| `READER` | Read rules and decisions |
+| `ANALYST` | Also decide about cases *(4)* |
+| `ADMIN` | Also change rules and keys |
+
+The document of the API is in [openapi.json](openapi.json), and a running server shows it at `/docs`.
+
 ## When something fails
 
 | What | What happens |
@@ -117,7 +149,10 @@ A payment that comes again within the history is recognised by its ID and its ti
 | The registry is away | Schemas that are known go on working. For an unknown one the engine waits and tries again: that is not the fault of the payment, so it is not put aside |
 | The engine dies | The open transaction is discarded. After 10 seconds the others notice, read the history from Kafka and go on after the last commit |
 | The engine is stopped | It tells the others, and they go on at once |
-| Kafka is away | Payments wait at the sender. Nothing is decided and nothing is lost |
+| Kafka is away | Payments wait at the sender. Nothing is decided and nothing is lost. Rules can still be changed, and the engines get the change later |
+| The server or PostgreSQL is away | The engine goes on with the rules that it has. Decisions wait in Kafka until they can be copied |
+| There are no rules yet | The engine waits. Payments are decided when the server has published the first revision |
+| An engine does not know a kind of rule | It is older than the server. It goes on with the revision before and says so in its log |
 
 ## Phases
 

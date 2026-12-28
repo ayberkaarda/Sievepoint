@@ -1,0 +1,97 @@
+spring:
+  application:
+    name: sievepoint-server
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SIEVEPOINT_DB_URL:jdbc:postgresql://localhost:5432/sievepoint}
+    username: ${SIEVEPOINT_DB_USER:sievepoint_app}
+    password: ${SIEVEPOINT_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${SIEVEPOINT_DB_POOL_SIZE:20}
+      # A lock that is not granted in time fails the request instead of piling up connections. Compiling a query takes
+      # longer than any query here.
+      connection-init-sql: set jit = off; set lock_timeout = '5s'; set statement_timeout = '10s'
+      connection-timeout: 3000
+      data-source-properties:
+        # If the connection breaks silently, no timeout of the database arrives. Must be longer than the one above.
+        socketTimeout: 30
+        reWriteBatchedInserts: true
+  flyway:
+    # Done by a process of its own, see Migration.
+    enabled: false
+  kafka:
+    bootstrap-servers: ${SIEVEPOINT_KAFKA:localhost:19092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
+      properties:
+        # Changes of rules are sent by one instance at a time, which holds a transaction of the database meanwhile.
+        max.block.ms: 5000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
+        linger.ms: 0
+    consumer:
+      group-id: sievepoint-server
+      auto-offset-reset: earliest
+      # Decisions of a transaction that was given up do not exist.
+      isolation-level: read_committed
+      enable-auto-commit: false
+      max-poll-records: 1000
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      type: batch
+      ack-mode: batch
+      concurrency: ${SIEVEPOINT_DECISION_THREADS:3}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-null-for-primitives: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+  mvc:
+    problemdetails:
+      enabled: true
+  servlet:
+    multipart:
+      enabled: false
+
+sievepoint:
+  registry: ${SIEVEPOINT_REGISTRY:http://localhost:8081}
+  rules:
+    publish: 500ms
+    # Says the newest set again, in case the topic was lost or an old message arrived late.
+    repeat: 1m
+
+server:
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+
+management:
+  server:
+    # Health and metrics are for the operator, not for clients. Do not publish this port.
+    port: ${SIEVEPOINT_MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+springdoc:
+  swagger-ui:
+    path: /docs
+  api-docs:
+    path: /openapi

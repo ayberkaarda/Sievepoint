@@ -1,0 +1,32 @@
+{
+  "type": "record",
+  "name": "LiveRules",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "All rules that are live, always as a whole. There is one record with the key 'live'.",
+  "fields": [
+    { "name": "revision", "type": "long" },
+    { "name": "reviewFrom", "type": "int", "doc": "The lowest score that a person has to look at" },
+    { "name": "declineFrom", "type": "int", "doc": "The lowest score that is declined" },
+    {
+      "name": "rules",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "LiveRule",
+          "fields": [
+            { "name": "ruleId", "type": "string" },
+            { "name": "version", "type": "int" },
+            { "name": "points", "type": "int" },
+            {
+              "name": "kind",
+              "type": "string",
+              "doc": "Not an enum: an engine that does not know a kind has to notice and keep the rules that it has"
+            },
+            { "name": "parameters", "type": { "type": "map", "values": "string" } }
+          ]
+        }
+      }
+    }
+  ]
+}
