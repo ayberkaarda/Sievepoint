@@ -1,0 +1,51 @@
+{
+  "type": "record",
+  "name": "Decision",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "What was decided about a transaction, with everything that is needed to explain it. The key of the record is the customer.",
+  "fields": [
+    { "name": "transaction", "type": "Transaction" },
+    {
+      "name": "receivedAt",
+      "type": { "type": "long", "logicalType": "timestamp-millis" },
+      "doc": "When Kafka got the transaction"
+    },
+    { "name": "decidedAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    {
+      "name": "outcome",
+      "type": { "type": "enum", "name": "Outcome", "symbols": ["APPROVE", "REVIEW", "DECLINE"] }
+    },
+    { "name": "score", "type": "int" },
+    { "name": "revision", "type": "long", "doc": "The set of rules that was live" },
+    {
+      "name": "results",
+      "doc": "Every live rule, also those that did not match",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "RuleResult",
+          "fields": [
+            { "name": "ruleId", "type": "string" },
+            { "name": "version", "type": "int" },
+            { "name": "points", "type": "int", "doc": "What the rule adds if it matches" },
+            {
+              "name": "status",
+              "type": {
+                "type": "enum",
+                "name": "RuleStatus",
+                "doc": "NOT_APPLICABLE: the rule could not be asked, and the facts say why",
+                "symbols": ["MATCHED", "NOT_MATCHED", "NOT_APPLICABLE"]
+              }
+            },
+            {
+              "name": "facts",
+              "doc": "The values that the rule looked at",
+              "type": { "type": "map", "values": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
