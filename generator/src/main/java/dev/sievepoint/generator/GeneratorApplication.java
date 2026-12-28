@@ -16,7 +16,9 @@ public final class GeneratorApplication {
             System.exit(Audit.run(settings) ? 0 : 1);
         }
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        Instant start = now.minus(settings.history());
+        // Customers sleep during the first hours of a day. Real time begins at noon, or nothing would happen for a
+        // while.
+        Instant start = now.minus(settings.history()).minus(Duration.ofHours(12));
         Simulation simulation = new Simulation(new Scenario(
                 settings.seed(), settings.customers(), settings.paymentsPerDay(), settings.fraudShare(), true, start));
         try (TransactionWriter writer = new TransactionWriter(settings)) {
