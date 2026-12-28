@@ -211,7 +211,7 @@ One engine with four threads and 50,000 customers. The time runs from the moment
 
 <img src="docs/images/failures.svg" alt="p50 and p99 for each second while an engine, Kafka and PostgreSQL are killed, on a logarithmic scale" width="760">
 
-In the failure test two engines share the customers. When one is killed, payments wait up to 10.6 seconds until the other has taken over. Of 158,733 payments none was lost and none decided twice.
+In the failure test two engines share the customers. When one is killed, payments wait up to 11.7 seconds until the other has taken over. Of 198,539 payments none was lost and none decided twice.
 
 On a seed that was not used for choosing the rules, 65 % of the stopped payments were fraud, and 0.6 of 1,000 honest ones were stopped. Both the payments and the fraud are invented, so this says nothing about real customers.
 

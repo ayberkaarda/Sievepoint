@@ -29,30 +29,30 @@ Most of the wait is the commit. The engine commits every 50 ms, and a decision c
 
 ## Killing parts of it
 
-500 payments per second for 70 seconds, with two engines that keep a copy of each other's state. One engine, Kafka and PostgreSQL are killed with `SIGKILL` in turn. In this run the engine came back after about 15 seconds.
+500 payments per second for 150 seconds, with two engines that keep a copy of each other's state. One engine, Kafka and PostgreSQL are killed with `SIGKILL` in turn. The engine and PostgreSQL only come back after payments that arrived without them were decided, in each of the 12 partitions.
 
 ![How long a payment waits for its decision while parts of the system are killed](images/failures.svg)
 
 | Killed | What happened | Longest wait |
 | --- | --- | ---: |
-| One of two engines | Half of the customers waited until the other engine took over | 10.6 s |
-| Kafka, started again after 2 s | Everybody waited | 18.0 s |
-| PostgreSQL, started again after 3 s | The engine does not need it. The server caught up later | no effect found |
+| One of two engines | Half of the customers waited until the other engine took over | 11.7 s |
+| Kafka, started again after 2 s | Everybody waited | 17.4 s |
+| PostgreSQL, started again after 7 s | The engine does not need it. The server caught up later | no effect found |
 
 | | |
 | --- | ---: |
-| Payments, with the history | 158,733 |
+| Payments, with the history | 198,539 |
 | Without a decision | 0 |
 | With two decisions | 0 |
-| Decisions in PostgreSQL | 158,733 |
+| Decisions in PostgreSQL | 198,539 |
 
-**Of the 10.6 seconds, 10 are the time after which Kafka believes that an engine is dead.** Less time would call an engine dead that only pauses. An engine that is stopped and not killed says so, and the others go on at once.
+**Of the 11.7 seconds, 10 are the time after which Kafka believes that an engine is dead.** Less time would call an engine dead that only pauses. An engine that is stopped and not killed says so, and the others go on at once.
 
-PostgreSQL was killed while the engines were still catching up after Kafka, so its effect is only visible from second 58 on, where the waits are as before.
+While PostgreSQL was away, the p99 of a second was between 64 and 76 ms, as before.
 
-**What can be checked.** [failures.csv](../load/failures.csv) has each second, and the graph and the longest waits are made from it. It only has the 34,835 payments of these 70 seconds that needed an answer and got one. The table with 158,733 payments also has the history and the warm-up. It comes from `audit`, which compares the topics, and from a count in the database. Both were printed at the end and are not in the file.
+**What can be checked.** [failures.csv](../load/failures.csv) has each second, and the graph and the longest waits are made from it. It only has the 74,641 payments of these 150 seconds that needed an answer and got one. The table with 198,539 payments also has the history and the warm-up. It comes from `audit`, which compares the topics, and from a count in the database. Both were printed at the end and are not in the file.
 
-Every pull request runs this test, with 200 payments per second. **The script is stricter now than in the run above.** It lasts 150 seconds. The engine and PostgreSQL only come back after payments that arrived without them were decided, in each of the 12 partitions. So the numbers above are from shorter breaks than the script makes today.
+Every pull request runs this test, with 200 payments per second. How long the waits are is not judged there, because that computer is slower.
 
 ## Deciding again
 
@@ -76,15 +76,15 @@ Every pull request runs this test, with 200 payments per second. **The script is
 | Account takeover | 110 | 90.0 % | 90.9 % | 72 | 68 |
 | Spending spree | 468 | 18.4 % | 70.1 % | 70 | 70 |
 | Card testing | 497 | 54.5 % | 56.1 % | 54 | 54 |
-| Device farm | 446 | 0.0 % | 24.7 % | 70 | 54 |
+| Device farm | 446 | 0.0 % | 27.8 % | 70 | 59 |
 
 The columns with percentages are the recall. Stopped means `REVIEW` or `DECLINE`.
 
 | What was found | Payments | Fraud | Precision |
 | --- | ---: | ---: | ---: |
 | Stopped | 799 | 518 | 64.8 % |
-| Cases | 1,777 | 879 | 49.5 % |
-| Rule: shared device | 110 | 110 | 100.0 % |
+| Cases | 1,791 | 893 | 49.9 % |
+| Rule: shared device | 124 | 124 | 100.0 % |
 | Rule: velocity | 471 | 468 | 99.4 % |
 | Rule: impossible travel | 75 | 62 | 82.7 % |
 | Rule: spending | 1,110 | 317 | 28.6 % |
@@ -95,7 +95,7 @@ The columns with percentages are the recall. Stopped means `REVIEW` or `DECLINE`
 
 - **Card testing** begins with four small payments that look like any others. The rule sees the fifth.
 - **Device farms** are never stopped, because the rule is asked after the decision ([ADR-0012](adr/0012-cases-and-shared-devices.md)). The first three customers of a device are not found at all.
-- **The numbers of device farms move between runs.** The month is sent at once, and the payments of a device come from different partitions, so their order is another one each time. In three runs 115, 114 and 110 payments were found, and 62, 57 and 54 attacks. The table has the last run.
+- **The numbers of device farms move between runs.** The month is sent at once, and the payments of a device come from different partitions, so their order is another one each time. In four runs between 110 and 124 payments were found, and between 54 and 62 attacks. The table has the last run.
 - **A spending spree** is usually only one rule, and no rule alone is enough to hold a payment. Most of these become cases.
 
 ## How to repeat it
@@ -104,7 +104,7 @@ The columns with percentages are the recall. Stopped means `REVIEW` or `DECLINE`
 load/throughput.sh   # about four minutes, writes load/throughput.csv
 load/failures.sh     # about five minutes, writes load/failures.csv
 load/detection.sh    # about two minutes
-python load/graph.py 10 40 55
+python load/graph.py 10 60 95
 docker compose up -d --build --wait server replay engine generator && scripts/smoke.sh
 ```
 
