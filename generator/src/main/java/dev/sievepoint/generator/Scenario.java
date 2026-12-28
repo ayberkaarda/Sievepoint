@@ -17,4 +17,8 @@ public record Scenario(
             throw new IllegalArgumentException("customers and payments must be positive, the share between 0 and 1");
         }
     }
+
+    Scenario startingAt(Instant other) {
+        return new Scenario(seed, customers, paymentsPerDay, fraudShare, disorder, other);
+    }
 }
