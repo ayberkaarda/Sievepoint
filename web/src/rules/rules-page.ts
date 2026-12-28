@@ -63,7 +63,7 @@ interface Rules {
       @if (all.value(); as it) {
         @if (changed()) {
           <sp-note kind="ok" head="The limits are changed"
-            >They count for every payment processed from now on.</sp-note
+            >They count for every payment as soon as the change has reached the engines.</sp-note
           >
         }
         <dl class="limits">

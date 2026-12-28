@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   input,
@@ -31,7 +32,8 @@ import { bands, limitsProblem } from '../words/score';
     >
       <h2 id="limits-title">Change the two limits?</h2>
       <p id="limits-text">
-        They count for every payment processed from now on. Decisions already made keep the limits they had.
+        They count for every payment as soon as the change has reached the engines. Decisions already made
+        keep the limits they had.
       </p>
       <form novalidate (submit)="save($event)">
         <table>
@@ -82,7 +84,7 @@ import { bands, limitsProblem } from '../words/score';
         </table>
         <p class="effect" id="limits-effect" role="status">{{ effect() }}</p>
         @if (trouble(); as trouble) {
-          <sp-note kind="bad" head="The limits were not changed">{{ trouble }}</sp-note>
+          <sp-note kind="bad" [head]="trouble.head">{{ trouble.text }}</sp-note>
         }
         <div class="answers">
           <button spButton="calm" type="button" [disabled]="busy()" (click)="close()">Keep them</button>
@@ -96,9 +98,10 @@ import { bands, limitsProblem } from '../words/score';
 })
 export class LimitsDialog {
   private readonly api = inject(Api);
+  private readonly life = inject(DestroyRef);
   readonly ruleset = input.required<RulesetView>();
   readonly saved = output<RulesetView>();
-  /** Somebody else was faster, so the page has to look again. */
+  /** The limits are others than those on the page, or nobody knows, so the page has to look again. */
   readonly outdated = output();
   readonly closed = output();
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
@@ -108,7 +111,7 @@ export class LimitsDialog {
   protected readonly review = signal('');
   protected readonly decline = signal('');
   protected readonly busy = signal(false);
-  protected readonly trouble = signal<string | undefined>(undefined);
+  protected readonly trouble = signal<{ head: string; text: string } | undefined>(undefined);
 
   private readonly typed = computed(() => ({ review: parse(this.review()), decline: parse(this.decline()) }));
   protected readonly problem = computed(() => limitsProblem(this.typed().review, this.typed().decline));
@@ -157,6 +160,7 @@ export class LimitsDialog {
     this.trouble.set(undefined);
     try {
       const ruleset = await this.api.limits(review, decline, this.now().revision);
+      if (this.life.destroyed) return;
       this.dialog().nativeElement.close();
       this.saved.emit(ruleset);
     } catch (error) {
@@ -167,19 +171,22 @@ export class LimitsDialog {
   }
 
   private async failed(failure: Failure): Promise<void> {
-    if (!failure.conflict) {
-      this.trouble.set(`${failure.message} Try again.`);
+    const head = failure.unanswered
+      ? 'It is not known whether the limits were changed'
+      : 'The limits were not changed';
+    if (!failure.conflict && !failure.unanswered) {
+      this.trouble.set({ head, text: `${failure.message} Try again.` });
       return;
     }
+    let advice = 'The column "Now" is up to date. Look at it and change the limits if you still want to.';
     try {
       const ruleset = await this.api.ruleset();
+      if (this.life.destroyed) return;
       this.now.set(ruleset);
       this.outdated.emit();
-      this.trouble.set(
-        `${failure.message} The column "Now" is up to date. Look at it and change the limits if you still want to.`,
-      );
-    } catch (again) {
-      this.trouble.set(Failure.of(again).message);
+    } catch {
+      advice = 'The column "Now" may be old. Reload the page before you try again.';
     }
+    this.trouble.set({ head, text: `${failure.message} ${advice}` });
   }
 }
