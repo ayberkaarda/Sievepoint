@@ -57,7 +57,11 @@ class Publisher {
 
     @Scheduled(fixedDelayString = "${sievepoint.rules.repeat}", initialDelayString = "${sievepoint.rules.repeat}")
     void repeat() {
-        inTurn(() -> store.newest().ifPresent(this::send));
+        inTurn(() -> {
+            if (store.unpublished().isEmpty()) {
+                store.newest().ifPresent(this::send);
+            }
+        });
     }
 
     /** One instance at a time, or an old revision could arrive after a newer one. */
@@ -77,7 +81,8 @@ class Publisher {
         byte[] value = serializer.serialize(Topics.RULESETS, Wire.toWire(store.ruleset(revision)));
         try {
             // Longer than the producer tries, so afterwards it is certain that nothing is on its way.
-            var _ = kafka.send(Topics.RULESETS, Topics.LIVE, value).get(20, TimeUnit.SECONDS);
+            var _ = kafka.send(Topics.RULESETS, Long.toString(revision.revision()), value)
+                    .get(20, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
