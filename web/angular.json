@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": { "packageManager": "pnpm", "analytics": false },
+  "newProjectRoot": "projects",
+  "projects": {
+    "console": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "sp",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "tsConfig": "tsconfig.app.json",
+            "outputPath": { "base": "dist", "browser": "" },
+            "assets": [{ "glob": "**/*", "input": "public" }],
+            "styles": ["src/styles/main.css"]
+          },
+          "configurations": {
+            "production": {
+              "outputHashing": "all",
+              "optimization": {
+                "scripts": true,
+                "styles": { "minify": true, "inlineCritical": false },
+                "fonts": false
+              },
+              "budgets": [
+                { "type": "initial", "maximumError": "500kB" },
+                { "type": "anyComponentStyle", "maximumError": "0kB" }
+              ]
+            },
+            "development": { "optimization": false, "extractLicenses": false, "sourceMap": true }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": { "port": 4200, "proxyConfig": "proxy.conf.js" },
+          "configurations": { "development": { "buildTarget": "console:build:development" } },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": { "buildTarget": "console:build:development", "tsConfig": "tsconfig.spec.json" }
+        }
+      }
+    }
+  }
+}

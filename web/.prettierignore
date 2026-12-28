@@ -1,0 +1,6 @@
+.angular
+dist
+pnpm-lock.yaml
+src/api/schema.ts
+test-results
+playwright-report
