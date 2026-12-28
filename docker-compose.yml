@@ -173,6 +173,32 @@ services:
         condition: service_completed_successfully
     healthcheck: *health
 
+  # Adds versions of some rules through the public API and puts two of them in shadow, then exits. It runs before the
+  # first payment, so that the comparison has the whole month. Harmless to run again.
+  seed:
+    image: curlimages/curl:8.24.0
+    entrypoint: ["sh", "/seed.sh"]
+    command: ["rules"]
+    environment: &seed
+      API: http://server:8080
+      KEY: ${SIEVEPOINT_ADMIN_KEY-demo-admin-key-change-me-0123456789}
+    volumes: &script
+      - ./scripts/seed.sh:/seed.sh:ro
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # Marks a few cases when the past has been decided, then exits. Does nothing if there is a mark already.
+  marks:
+    image: curlimages/curl:8.24.0
+    entrypoint: ["sh", "/seed.sh"]
+    command: ["marks"]
+    environment: *seed
+    volumes: *script
+    depends_on:
+      generator:
+        condition: service_started
+
   # Invented customers: a month of the past at once, then in real time.
   generator:
     image: sievepoint-generator
@@ -189,6 +215,28 @@ services:
     depends_on:
       setup:
         condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+
+  # The console, and the API under the same address.
+  web:
+    image: sievepoint-web
+    restart: unless-stopped
+    build:
+      context: ./web
+    environment:
+      API: http://server:8080
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    ports:
+      - "127.0.0.1:${SIEVEPOINT_WEB_PORT:-3000}:8080"
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # Grafana with stores for metrics and traces:
   # SIEVEPOINT_TELEMETRY=true docker compose --profile observability up -d
