@@ -1,0 +1,51 @@
+import type { Compared } from '../words/comparison';
+import { travel } from '../test/rule';
+import { question } from './questions';
+
+const NOTHING = { payments: 0, fraud: 0 };
+const COMPARED: Compared = {
+  live: 'v4',
+  candidate: 5,
+  payments: 184_220,
+  both: NOTHING,
+  onlyLive: { payments: 50, fraud: 2 },
+  onlyCandidate: { payments: 18, fraud: 17 },
+  neither: NOTHING,
+  changes: [
+    { from: 'REVIEW', to: 'APPROVE', payments: 50, disagreed: 50, why: '' },
+    { from: 'APPROVE', to: 'REVIEW', payments: 18, disagreed: 18, why: '' },
+  ],
+};
+
+describe('The question before a change', () => {
+  it('shows both versions next to each other, with what is counted', () => {
+    const ask = question('activate', travel(), 5, COMPARED);
+    expect(ask.title).toBe('Activate impossible travel v5?');
+    expect(ask.lines.map((line) => [line.value, line.then])).toEqual([
+      ['900 km/h', '800 km/h'],
+      ['100 km', '150 km'],
+      ['35', '35'],
+    ]);
+    expect(ask.effect).toBe(
+      'In the shadow run, 68 of 184,220 payments would have had another outcome: 50 a milder one and 18 a stricter one.',
+    );
+    expect([ask.keep, ask.yes]).toEqual(['Keep v4', 'Activate v5']);
+  });
+
+  it('does not use the numbers of another pair of versions', () => {
+    const ask = question('roll-back', travel(), 2, COMPARED);
+    expect(ask.yes).toBe('Roll back to v2');
+    expect(ask.effect).toContain('so nobody has counted how many outcomes would change');
+  });
+
+  it('says whose comparison ends when another version goes in shadow', () => {
+    expect(question('shadow', travel(), 2, COMPARED).effect).toContain('It takes the place of v5');
+  });
+
+  it('works when nothing is live', () => {
+    const ask = question('activate', travel({ liveVersion: null }), 5, undefined);
+    expect(ask.now).toBe('Nothing live');
+    expect(ask.lines[0]?.value).toBe('not asked');
+    expect(ask.keep).toBe('Cancel');
+  });
+});
