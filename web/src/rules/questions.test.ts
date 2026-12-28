@@ -49,6 +49,12 @@ describe('The question before a change', () => {
     expect(question('shadow', travel(), 2, COMPARED).effect).toContain('It takes the place of v5');
   });
 
+  it('does not say that nobody has counted while the numbers are on their way', () => {
+    expect(question('activate', travel(), 5, 'waiting').effect).toBe(
+      'Looking for what the shadow run has counted.',
+    );
+  });
+
   it('works when nothing is live', () => {
     const ask = question('activate', travel({ liveVersion: null }), 5, undefined);
     expect(ask.now).toBe('Nothing live');

@@ -10,7 +10,7 @@ export function question(
   change: Change,
   rule: RuleView,
   version: number,
-  compared: Compared | undefined,
+  compared: Compared | 'waiting' | undefined,
 ): Question {
   const name = small(ruleName(rule.id));
   const meant = `v${String(version)}`;
@@ -27,13 +27,17 @@ export function question(
   const decides = `${meant} decides every payment processed from now on${live ? `, in place of ${live}` : ''}. Decisions already made keep the version they used.`;
   // The numbers of a shadow run are about one pair of versions only.
   const counted =
-    compared &&
+    compared !== undefined &&
+    compared !== 'waiting' &&
     [`v${String(compared.candidate)}`, compared.live].sort().join() === [meant, live].sort().join()
       ? compared
       : undefined;
-  const nobody = live
-    ? `${meant} was not run in shadow next to ${live}, so nobody has counted how many outcomes would change.`
-    : 'Nobody has counted how many outcomes would change.';
+  const nobody =
+    compared === 'waiting'
+      ? 'Looking for what the shadow run has counted.'
+      : live
+        ? `${meant} was not run in shadow next to ${live}, so nobody has counted how many outcomes would change.`
+        : 'Nobody has counted how many outcomes would change.';
 
   switch (change) {
     case 'activate':

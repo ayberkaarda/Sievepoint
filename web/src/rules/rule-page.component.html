@@ -68,6 +68,6 @@
   <sp-who />
 </section>
 
-@if (asked(); as asked) {
-  <sp-confirm [question]="asked.question" [busy]="busy()" (yes)="change()" (no)="keep()" />
+@if (question(); as question) {
+  <sp-confirm [question]="question" [busy]="busy()" (yes)="change()" (no)="keep()" />
 }

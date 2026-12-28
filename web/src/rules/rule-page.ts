@@ -37,7 +37,7 @@ interface Asked {
   version: number;
   /** What was on the screen. If the rules are others by now, the service refuses the change. */
   revision: number;
-  question: Question;
+  rule: RuleView;
 }
 
 interface News {
@@ -165,6 +165,13 @@ export class RulePage {
   });
 
   protected readonly asked = signal<Asked | undefined>(undefined);
+  /** The numbers of the shadow run may arrive after somebody has asked. */
+  protected readonly question = computed((): Question | undefined => {
+    const asked = this.asked();
+    if (!asked) return undefined;
+    const waiting = this.candidate() !== undefined && !this.compared() && !this.comparison.trouble();
+    return question(asked.change, asked.rule, asked.version, waiting ? 'waiting' : this.compared());
+  });
   protected readonly busy = signal(false);
   protected readonly news = signal<News | undefined>(undefined);
 
@@ -205,7 +212,7 @@ export class RulePage {
       change,
       version,
       revision: both.ruleset.revision,
-      question: question(change, both.rule, version, this.compared()),
+      rule: both.rule,
     });
   }
 

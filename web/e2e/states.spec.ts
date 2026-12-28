@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { CasesView, DecisionView, RuleView, RulesetView } from '../src/api/types';
-import { expectSound, open, patch } from './console';
+import { expectSound, KEY, open, patch } from './console';
 
 const EMPTY: CasesView = { open: 0, items: [], next: null };
 
@@ -25,9 +25,9 @@ test('when all have a mark the page says so', async ({ page }) => {
 test('what cannot be loaded can be tried again', async ({ page }) => {
   let works = false;
   await page.route('**/v1/rules', (route) => (works ? route.fallback() : route.abort()));
-  await page.addInitScript(() => {
-    sessionStorage.setItem('sievepoint.key', 'demo-admin-key-change-me-0123456789');
-  });
+  await page.addInitScript((key) => {
+    sessionStorage.setItem('sievepoint.key', key);
+  }, KEY);
   await page.goto('/rules');
   await expect(page.getByRole('heading', { name: 'The rules could not be loaded.' })).toBeVisible();
   await expectSound(page);
@@ -111,4 +111,22 @@ test('a revision that has not reached the engines says so', async ({ page }) => 
   await patch<RulesetView>(page, '/v1/ruleset', (body) => ({ ...body, publishedAt: null }));
   await open(page, '/rules/spending');
   await expect(page.getByText('The last change is still on its way to the engines.')).toBeVisible();
+});
+
+test('a confirmation waits for the numbers of the shadow run', async ({ page }) => {
+  let send: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (send = resolve));
+  await page.route('**/comparison', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.addInitScript((key) => {
+    sessionStorage.setItem('sievepoint.key', key);
+  }, KEY);
+  await page.goto('/rules/spending');
+  await page.getByRole('button', { name: 'Activate v2' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Looking for what the shadow run has counted.');
+  send();
+  await expect(dialog).toContainText('payments would have had another outcome');
 });
