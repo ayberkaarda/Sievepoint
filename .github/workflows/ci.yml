@@ -88,6 +88,7 @@ jobs:
         run: scripts/smoke.sh
       - name: The sample data is only added once
         run: |
+          docker compose run --rm --no-deps -T marks
           docker compose run --rm -T seed | tee /dev/stderr | grep -c "already there" | grep -qx 2
           docker compose run --rm --no-deps -T marks | tee /dev/stderr | grep -q "already have a mark"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
