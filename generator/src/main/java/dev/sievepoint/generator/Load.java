@@ -14,7 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.LongStream;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -43,13 +47,18 @@ final class Load {
     private final Settings settings;
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
     private final Set<String> sent = new HashSet<>();
-    private volatile boolean finished;
 
     private Load(Settings settings) {
         this.settings = settings;
     }
 
-    /** Writes a line for each second to the output and a summary of each rate to the errors. */
+    /**
+     * Writes a line for each second to the output and a summary of each rate to the errors. The line has the payments
+     * that should have been sent in that second and got an answer, so one without an answer is only in the summary.
+     *
+     * @return whether every payment got an answer
+     * @throws IllegalStateException if not everything was sent
+     */
     static boolean run(Settings settings) throws IOException, InterruptedException {
         return new Load(settings).run();
     }
@@ -106,9 +115,10 @@ final class Load {
         }
         consumer.seekToEnd(consumer.assignment());
         consumer.assignment().forEach(consumer::position);
-        finished = false;
         long start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(200);
-        Thread sender = Thread.ofPlatform().start(() -> send(rate, payments, writer, start));
+        FutureTask<Void> sender = new FutureTask<>(() -> send(rate, payments, writer, start), null);
+        // If it hangs it must not keep the program alive.
+        Thread.ofPlatform().daemon().start(sender);
 
         List<List<Long>> waits = new ArrayList<>();
         for (int second = 0; second <= payments.size() / rate; second++) {
@@ -116,7 +126,8 @@ final class Load {
         }
         long last = start;
         Instant patience = Instant.now().plus(duration).plus(PATIENCE);
-        while (!(finished && pending.isEmpty()) && Instant.now().isBefore(patience)) {
+        while (!(sender.isDone() && (pending.isEmpty() || sender.state() == Future.State.FAILED))
+                && Instant.now().isBefore(patience)) {
             for (ConsumerRecord<byte[], byte[]> message : consumer.poll(Duration.ofMillis(50))) {
                 Decision decision = decisions.deserialize(message.topic(), message.value());
                 long now = System.nanoTime();
@@ -127,7 +138,7 @@ final class Load {
                 }
             }
         }
-        sender.join(PATIENCE);
+        requireSent(sender, PATIENCE);
         int unanswered = pending.size();
         pending.clear();
         if (reported) {
@@ -137,23 +148,30 @@ final class Load {
     }
 
     private void send(int rate, List<Arrival> payments, TransactionWriter writer, long start) {
-        try {
-            for (int number = 0; number < payments.size(); number++) {
-                long due = start + (long) (number * 1e9 / rate);
-                for (long left = due - System.nanoTime(); left > 0; left = due - System.nanoTime()) {
-                    LockSupport.parkNanos(left);
-                }
-                Arrival arrival = payments.get(number);
-                // A broken record gets no decision, and a repeated one no second one.
-                String id = arrival.labelled().payment().id();
-                if (!arrival.broken() && sent.add(id)) {
-                    pending.put(id, new Pending(number / rate, due));
-                }
-                writer.send(arrival);
+        for (int number = 0; number < payments.size(); number++) {
+            long due = start + (long) (number * 1e9 / rate);
+            for (long left = due - System.nanoTime(); left > 0; left = due - System.nanoTime()) {
+                LockSupport.parkNanos(left);
             }
-            writer.flush();
-        } finally {
-            finished = true;
+            Arrival arrival = payments.get(number);
+            // A broken record gets no decision, and a repeated one no second one.
+            String id = arrival.labelled().payment().id();
+            if (!arrival.broken() && sent.add(id)) {
+                pending.put(id, new Pending(number / rate, due));
+            }
+            writer.send(arrival);
+        }
+        writer.flush();
+    }
+
+    /** Labels and broken records get no answer, so only the sender can say that one of them is missing. */
+    static void requireSent(Future<?> sender, Duration patience) throws InterruptedException {
+        try {
+            sender.get(patience.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("not everything was sent", e.getCause());
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("sending did not end", e);
         }
     }
 
