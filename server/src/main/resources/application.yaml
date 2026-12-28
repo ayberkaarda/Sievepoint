@@ -63,6 +63,9 @@ sievepoint:
   registry: ${SIEVEPOINT_REGISTRY:http://localhost:8081}
   decisions:
     threads: ${SIEVEPOINT_DECISION_THREADS:3}
+  cases:
+    # Approved payments with this score or more are looked at as well. The stronger rules reach it alone.
+    from-score: ${SIEVEPOINT_CASES_FROM_SCORE:25}
   rules:
     publish: 500ms
     # Says the newest set again, in case the topic was lost or an old message arrived late.
