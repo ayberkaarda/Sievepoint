@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   Injector,
@@ -13,7 +14,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api/api';
 import { Failure } from '../api/failure';
-import type { AddedView, ComparisonView, RuleView, RulesetView } from '../api/types';
+import type { AddedView, ComparisonView, RuleView } from '../api/types';
 import { live, type Live } from '../app/live';
 import { Session } from '../app/session';
 import { Who } from '../app/who';
@@ -21,22 +22,21 @@ import { Button } from '../ui/button';
 import { Freshness } from '../ui/freshness';
 import { Loading } from '../ui/loading';
 import { Note } from '../ui/note';
-import { changed, ofShadow } from '../words/comparison';
+import { changed, ofShadow, type Compared } from '../words/comparison';
 import { count, many } from '../words/number';
 import { summary } from '../words/rules';
 import { ruleName, small } from '../words/text';
 import { clock, period } from '../words/time';
 import { Comparison } from './comparison';
 import { Confirm, type Question } from './confirm';
-import { question } from './questions';
+import { pairs, question } from './questions';
 import { VersionForm } from './version-form';
 import { VersionList, type Change } from './version-list';
 
+/** The rule is the one that was on the screen. If the rules are others by now, the service refuses the change. */
 interface Asked {
   change: Change;
   version: number;
-  /** What was on the screen. If the rules are others by now, the service refuses the change. */
-  revision: number;
   rule: RuleView;
 }
 
@@ -58,22 +58,25 @@ export class RulePage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly life = inject(DestroyRef);
   protected readonly session = inject(Session);
 
   readonly id = input.required<string>();
   /** The version to compare, from the address. Otherwise the one in shadow. */
   readonly compare = input<string>();
+  /** The live version that it ran beside, from the address: 0 if the rule was not live. Otherwise the last one. */
+  readonly beside = input<string>();
   /** Set if the address ends with /new. */
   readonly add = input<string>();
 
   private readonly note = viewChild('news', { read: Note });
 
-  /** The rule and the revision that belongs to it. */
-  protected readonly both: Live<{ rule: RuleView; ruleset: RulesetView }> = live(
+  /** The rule, and whether the last change of any rule is still on its way to the engines. */
+  protected readonly both: Live<{ rule: RuleView; pending: boolean }> = live(
     this.id,
     async (id) => {
       const [ruleset, rule] = await Promise.all([this.api.ruleset(), this.api.rule(id)]);
-      return { rule, ruleset };
+      return { rule, pending: ruleset.publishedAt === null || ruleset.revision < rule.revision };
     },
     () => 5_000,
   );
@@ -93,21 +96,40 @@ export class RulePage {
       [...ran].sort((a, b) => begin(b.shadowPeriods).localeCompare(begin(a.shadowPeriods)))[0]
     );
   });
+  /** The live version of the address, if the address is about this candidate. */
+  private readonly chosen = computed(() => {
+    const beside = this.beside() ?? '';
+    return this.candidate()?.version === Number(this.compare()) && /^\d{1,9}$/.test(beside)
+      ? Number(beside)
+      : undefined;
+  });
+  /** Whether the two versions that are shown still answer next to each other. */
+  protected readonly running = computed(() => {
+    const [chosen, live] = [this.chosen(), this.rule()?.liveVersion ?? 0];
+    return this.candidate()?.status === 'SHADOW' && (chosen === undefined || chosen === live);
+  });
   private readonly pair = computed(() => {
-    const [id, candidate] = [this.id(), this.candidate()?.version];
-    return candidate === undefined ? undefined : `${id}/${String(candidate)}`;
+    const [id, candidate, chosen] = [this.id(), this.candidate()?.version, this.chosen()];
+    return candidate === undefined ? undefined : `${id}/${String(candidate)}/${String(chosen ?? '')}`;
   });
   protected readonly comparison: Live<ComparisonView> = live(
     this.pair,
-    (pair) => this.api.comparison(this.id(), Number(pair.split('/')[1])),
-    () => (this.candidate()?.status === 'SHADOW' ? 15_000 : undefined),
+    (pair) => {
+      const [id = '', candidate, beside = ''] = pair.split('/');
+      return this.api.comparison(id, Number(candidate), beside === '' ? undefined : Number(beside));
+    },
+    // Decisions and labels can arrive after the end.
+    () => (this.running() ? 15_000 : 60_000),
   );
   protected readonly compared = computed(() => {
     const [view, rule] = [this.comparison.value(), this.rule()];
-    if (!view || !rule) return undefined;
+    return view && rule ? RulePage.compared(view, rule) : undefined;
+  });
+
+  private static compared(view: ComparisonView, rule: RuleView): Compared {
     const points = (version: number | null) => rule.versions.find((one) => one.version === version)?.points;
     return ofShadow(view, points(view.live), points(view.candidate));
-  });
+  }
 
   protected readonly name = computed(() => ruleName(this.id()));
   protected readonly head = computed(() => {
@@ -115,10 +137,11 @@ export class RulePage {
     if (!rule) return '';
     if (this.add() !== undefined) return `${VersionForm.title(rule)}.`;
     const [compared, candidate] = [this.compared(), this.candidate()];
-    if (candidate && candidate.status !== 'SHADOW') return this.over(rule);
+    if (candidate && !this.running()) return this.over(rule);
     if (candidate) {
       const version = `Version ${String(candidate.version)}`;
-      if (!compared) return `${version} next to the live one.`;
+      if (!compared)
+        return `${version} ${rule.liveVersion === null ? 'runs in shadow' : 'next to the live one'}.`;
       if (compared.payments === 0) return `${version} has not seen a payment yet.`;
       const all = changed(compared);
       return all === 0
@@ -147,10 +170,11 @@ export class RulePage {
     if (candidate) {
       const last = candidate.shadowPeriods.at(-1);
       const version = `v${String(candidate.version)}`;
-      const time = last ? `, ${period(last)}` : '';
-      if (candidate.status !== 'SHADOW') {
+      // The service does not say when an older pair was asked.
+      const time = last && this.chosen() === undefined ? `, ${period(last)}` : '';
+      if (!this.running()) {
         const result = compared
-          ? ` It covered ${count(compared.payments)} payments, and ${version} would have changed ${many(changed(compared), 'outcome')}. The figures below no longer change.`
+          ? ` It covered ${count(compared.payments)} payments, and ${version} would have changed ${many(changed(compared), 'outcome')}. The figures can still grow a little, until the last decisions and labels have arrived.`
           : '';
         return `The shadow run of ${version}${compared ? ` next to ${compared.live}` : ''} is over${time}.${result}`;
       }
@@ -165,55 +189,79 @@ export class RulePage {
   });
 
   protected readonly asked = signal<Asked | undefined>(undefined);
+  private readonly counting = computed(() => {
+    const asked = this.asked();
+    return asked && pairs(asked.change, asked.rule, asked.version).length > 0 ? asked : undefined;
+  });
+  /**
+   * What a shadow run has counted about the two versions of the question, whichever ones the page compares. Null if they
+   * never ran next to each other. It is loaded once, so nothing moves while somebody reads.
+   */
+  private readonly counted: Live<Compared | null> = live(this.counting, async (asked) => {
+    for (const [candidate, beside] of pairs(asked.change, asked.rule, asked.version)) {
+      try {
+        const view = await this.api.comparison(asked.rule.id, candidate, beside ?? 0);
+        return RulePage.compared(view, asked.rule);
+      } catch (error) {
+        if (Failure.of(error).status !== 404) throw error;
+      }
+    }
+    return null;
+  });
   /** The numbers of the shadow run may arrive after somebody has asked. */
   protected readonly question = computed((): Question | undefined => {
     const asked = this.asked();
     if (!asked) return undefined;
-    const waiting = this.candidate() !== undefined && !this.compared() && !this.comparison.trouble();
-    return question(asked.change, asked.rule, asked.version, waiting ? 'waiting' : this.compared());
+    const counted = this.counted.value();
+    const open = this.counting() === undefined ? undefined : this.counted.trouble() ? 'unknown' : 'waiting';
+    return question(
+      asked.change,
+      asked.rule,
+      asked.version,
+      counted === undefined ? open : (counted ?? undefined),
+    );
   });
   protected readonly busy = signal(false);
   protected readonly news = signal<News | undefined>(undefined);
 
   protected readonly state = computed(() => {
-    const [rule, ruleset] = [this.rule(), this.both.value()?.ruleset];
+    const rule = this.rule();
     if (!rule) return { head: '', text: '' };
-    if (rule.liveVersion === null) {
-      return { head: 'No version is live', text: 'The rule is not asked about any payment.' };
-    }
     const shadow = rule.shadowVersion;
+    const way = this.both.value()?.pending ? ' The last change is still on its way to the engines.' : '';
+    if (rule.liveVersion === null) {
+      const text =
+        shadow === null
+          ? 'The rule is not asked about any payment.'
+          : `v${String(shadow)} runs in shadow. It is asked about every payment and decides nothing.`;
+      return { head: 'No version is live', text: text + way };
+    }
     const text =
       rule.kind === 'SHARED_DEVICE'
         ? 'It is asked about every payment after the decision.'
         : `It decides every payment.${shadow === null ? '' : ` v${String(shadow)} runs in shadow and decides nothing.`}`;
-    const way = ruleset?.publishedAt === null ? ' The last change is still on its way to the engines.' : '';
     return { head: `v${String(rule.liveVersion)} is live`, text: text + way };
   });
 
   constructor() {
-    // The news of one rule are not those of the next one.
+    // The news of one rule are not those of the next one, and neither is a question.
     effect(() => {
       this.id();
       untracked(() => {
         this.news.set(undefined);
+        this.asked.set(undefined);
       });
     });
     effect(() => {
-      const revision = this.both.value()?.ruleset.revision;
+      const revision = this.rule()?.revision;
       const known = untracked(this.news)?.revision;
       if (known !== undefined && revision !== undefined && revision > known) this.news.set(undefined);
     });
   }
 
   protected ask({ change, version }: { change: Change; version: number }): void {
-    const both = this.both.value();
-    if (!both) return;
-    this.asked.set({
-      change,
-      version,
-      revision: both.ruleset.revision,
-      rule: both.rule,
-    });
+    const rule = this.rule();
+    if (rule) this.asked.set({ change, version, rule });
   }
 
   protected keep(): void {
@@ -224,20 +272,23 @@ export class RulePage {
     const asked = this.asked();
     if (!asked || this.busy()) return;
     this.busy.set(true);
-    const { change, version, revision } = asked;
-    const id = this.id();
+    const { change, version } = asked;
+    const { id, revision } = asked.rule;
+    // Somebody can go to another rule before the answer is there.
+    const left = () => this.life.destroyed || this.id() !== id;
+    let news: News;
     try {
       const rule = await this.send(change, id, version, revision);
-      const ruleset = await this.api.ruleset();
-      this.both.set({ rule, ruleset });
-      this.news.set({ ...done(change, rule, version), revision: ruleset.revision });
+      if (!left()) this.both.set({ rule, pending: true });
+      news = { ...done(change, rule, version), revision: rule.revision };
     } catch (error) {
-      this.news.set(await this.failed(asked, Failure.of(error)));
-    } finally {
-      this.busy.set(false);
-      this.asked.set(undefined);
-      afterNextRender(() => this.note()?.focus(), { injector: this.injector });
+      news = await this.failed(asked, Failure.of(error), left);
     }
+    this.busy.set(false);
+    if (left()) return;
+    this.news.set(news);
+    this.asked.set(undefined);
+    afterNextRender(() => this.note()?.focus(), { injector: this.injector });
   }
 
   private send(change: Change, id: string, version: number, revision: number): Promise<RuleView> {
@@ -255,24 +306,31 @@ export class RulePage {
     }
   }
 
-  private async failed({ change, version }: Asked, failure: Failure): Promise<News> {
+  private async failed({ change, version }: Asked, failure: Failure, left: () => boolean): Promise<News> {
     // What is on the screen may be wrong now, whatever the reason was.
-    await this.both.refresh();
-    const now = this.rule()?.liveVersion;
-    const still = now === undefined || now === null ? 'No version is live.' : `v${String(now)} is live.`;
-    const advice = failure.conflict ? 'What you see now is up to date.' : 'Try again.';
+    if (!left()) await this.both.refresh();
+    const now = this.rule();
+    const live = now?.liveVersion ?? null;
+    const state = live === null ? 'No version is live.' : `v${String(live)} is live.`;
+    const old = this.both.trouble() !== undefined;
+    const advice = failure.unanswered
+      ? 'Look at the versions before you try again.'
+      : failure.conflict
+        ? 'What you see now is up to date.'
+        : 'Try again.';
     return {
       kind: 'bad',
-      head: FAILED[change].replace('{v}', `v${String(version)}`),
-      text: `${failure.message} ${still} ${advice}`,
-      ...(this.both.value() ? { revision: this.both.value()?.ruleset.revision ?? 0 } : {}),
+      head: (failure.unanswered ? UNSURE : FAILED)[change].replace('{v}', `v${String(version)}`),
+      text: `${failure.message} ${old ? 'What you see may be old. Reload the page before you try again.' : `${state} ${advice}`}`,
+      ...(now ? { revision: now.revision } : {}),
     };
   }
 
   protected async saved({ version, rule }: AddedView): Promise<void> {
-    const ruleset = this.both.value()?.ruleset;
-    if (ruleset) this.both.set({ rule, ruleset });
+    // A draft is not a change of the rules, so nothing is on its way because of it.
+    this.both.set({ rule, pending: this.both.value()?.pending ?? false });
     await this.router.navigate(['/rules', rule.id]);
+    if (this.life.destroyed || this.id() !== rule.id) return;
     this.news.set({
       kind: 'ok',
       head: `v${String(version)} is a draft`,
@@ -297,9 +355,20 @@ const FAILED: Record<Change, string> = {
   retire: 'The rule was not taken out',
 };
 
+/** The answer was lost, and the change may have been made. */
+const UNSURE: Record<Change, string> = {
+  activate: 'It is not known whether {v} was activated',
+  'roll-back': 'It is not known whether it was rolled back to {v}',
+  shadow: 'It is not known whether {v} was put in shadow',
+  'end-shadow': 'It is not known whether the shadow run was ended',
+  retire: 'It is not known whether the rule was taken out',
+};
+
+const ARRIVED = 'as soon as the change has reached the engines';
+
 function done(change: Change, rule: RuleView, version: number): News {
   const name = `v${String(version)}`;
-  const since = rule.versions.find((one) => one.version === rule.liveVersion)?.periods.at(-1)?.from;
+  const since = rule.versions.find((one) => one.version === version)?.periods.at(-1)?.from;
   const shadow = rule.shadowVersion === null ? '' : ` v${String(rule.shadowVersion)} still runs in shadow.`;
   switch (change) {
     case 'activate':
@@ -307,25 +376,25 @@ function done(change: Change, rule: RuleView, version: number): News {
       return {
         kind: 'ok',
         head: `${name} is live${since === undefined ? '' : ` since ${clock(since)}`}`,
-        text: `It decides every payment processed from now on.${shadow}`,
+        text: `It decides every payment ${ARRIVED}.${shadow}`,
       };
     case 'shadow':
       return {
         kind: 'ok',
         head: `${name} runs in shadow`,
-        text: 'It decides nothing. The comparison begins with the next payment.',
+        text: `It decides nothing. The comparison begins ${ARRIVED}.`,
       };
     case 'end-shadow':
       return {
         kind: 'ok',
         head: `The shadow run of ${name} is over`,
-        text: 'What was counted stays here and does not change any more.',
+        text: 'What was counted stays here. It can still grow a little, until the last decisions and labels have arrived.',
       };
     case 'retire':
       return {
         kind: 'ok',
         head: 'The rule is out',
-        text: 'It is not asked about payments any more. Activate a version to bring it back.',
+        text: `It decides nothing any more ${ARRIVED}. Activate a version to bring it back.`,
       };
   }
 }

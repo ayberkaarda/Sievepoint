@@ -1,6 +1,6 @@
 import type { Compared } from '../words/comparison';
 import { travel } from '../test/rule';
-import { question } from './questions';
+import { pairs, question } from './questions';
 
 const NOTHING = { payments: 0, fraud: 0 };
 const COMPARED: Compared = {
@@ -54,6 +54,31 @@ describe('The question before a change', () => {
     expect(question('activate', travel(), 5, 'waiting').effect).toBe(
       'Looking for what the shadow run has counted.',
     );
+  });
+
+  it('does not say that nobody has counted when the numbers could not be loaded', () => {
+    expect(question('activate', travel(), 5, 'unknown').effect).toBe(
+      'What the shadow run has counted could not be loaded.',
+    );
+  });
+
+  it('looks for a shadow run of the two versions in both directions', () => {
+    const ran = [{ from: '2026-12-01T09:00:00Z', until: null }];
+    const now = travel({
+      versions: travel().versions.map((one) => (one.version === 2 ? one : { ...one, shadowPeriods: ran })),
+    });
+    expect(pairs('activate', now, 5)).toEqual([
+      [5, 4],
+      [4, 5],
+    ]);
+    expect(pairs('roll-back', now, 2)).toEqual([[4, 2]]);
+    expect(pairs('activate', { ...now, liveVersion: null }, 5)).toEqual([[5, null]]);
+    expect(pairs('shadow', now, 2)).toEqual([]);
+  });
+
+  it('uses the numbers of a version that ran while nothing was live', () => {
+    const alone = { ...COMPARED, live: 'no version', alone: true };
+    expect(question('activate', travel({ liveVersion: null }), 5, alone).effect).toContain('68 of 184,220');
   });
 
   it('works when nothing is live', () => {
