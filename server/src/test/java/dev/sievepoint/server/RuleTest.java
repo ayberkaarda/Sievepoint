@@ -221,4 +221,28 @@ class RuleTest {
             assertThatThrownBy(() -> service.sql(forbidden).update()).hasStackTraceContaining("permission denied");
         }
     }
+
+    @Test
+    void aVersionIsInShadowUntilItIsLive() {
+        create(500_00).expect(201);
+        addVersion(400_00).expect(201);
+        activate(1, revision()).expect(200);
+
+        Api.Response shadow = change("versions/2/shadow");
+        assertThat(statuses(shadow)).containsExactly("SHADOW", "LIVE");
+        assertThat(shadow.body().path("shadowVersion").asInt()).isEqualTo(2);
+        assertThat(change("versions/2/shadow").problem(409)).isEqualTo("already_in_shadow");
+        assertThat(change("versions/1/shadow").problem(409)).isEqualTo("already_live");
+        assertThat(statuses(change("end-shadow"))).containsExactly("DRAFT", "LIVE");
+        assertThat(change("end-shadow").problem(409)).isEqualTo("not_in_shadow");
+
+        change("versions/2/shadow").expect(200);
+        Api.Response live = activate(2, revision());
+        assertThat(statuses(live)).containsExactly("LIVE", "RETIRED");
+        assertThat(live.body().path("shadowVersion").isNull()).isTrue();
+        assertThat(live.body().at("/versions/0/shadowPeriods").values())
+                .hasSize(2)
+                .allSatisfy(period -> assertThat(period.path("until").isNull()).isFalse());
+        change("retire").expect(200);
+    }
 }

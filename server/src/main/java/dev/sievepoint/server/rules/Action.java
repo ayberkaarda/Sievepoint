@@ -8,5 +8,8 @@ enum Action {
     ROLL_BACK,
     RETIRE,
     /** Other scores for review and decline. */
-    LIMITS
+    LIMITS,
+    /** A version is asked about every payment and decides nothing. */
+    SHADOW,
+    END_SHADOW
 }

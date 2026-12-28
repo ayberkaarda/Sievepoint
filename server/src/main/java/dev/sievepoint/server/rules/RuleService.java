@@ -5,6 +5,7 @@ import dev.sievepoint.domain.Rule;
 import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.schemas.Conditions;
 import dev.sievepoint.schemas.Conditions.Kind;
+import dev.sievepoint.server.rules.RuleStore.Mode;
 import dev.sievepoint.server.rules.RuleStore.RevisionRow;
 import dev.sievepoint.server.rules.RuleStore.RuleRow;
 import dev.sievepoint.server.rules.RuleStore.VersionRow;
@@ -29,7 +30,8 @@ class RuleService {
 
     record Live(RevisionRow revision, Ruleset ruleset) {}
 
-    record Described(RuleRow rule, List<VersionRow> versions, RuleHistory history) {}
+    /** @param shadows the same as the history, for the times in which versions were in shadow */
+    record Described(RuleRow rule, List<VersionRow> versions, RuleHistory history, RuleHistory shadows) {}
 
     private final RuleStore store;
 
@@ -74,7 +76,11 @@ class RuleService {
     }
 
     private Described describe(RuleRow rule) {
-        return new Described(rule, store.versions(rule.id()), store.history(rule.id()));
+        return new Described(
+                rule,
+                store.versions(rule.id()),
+                store.history(rule.id(), Mode.LIVE),
+                store.history(rule.id(), Mode.SHADOW));
     }
 
     private RuleRow existing(String id) {
@@ -131,7 +137,7 @@ class RuleService {
     int rollBack(String id, long seen, String by) {
         Ruleset live = lockAt(seen);
         existing(id);
-        OptionalInt before = store.history(id).before();
+        OptionalInt before = store.history(id, Mode.LIVE).before();
         if (before.isEmpty()) {
             throw conflict("nothing_before", "No other version of %s was live before this one.".formatted(id));
         }
@@ -153,7 +159,40 @@ class RuleService {
     void limit(int review, int decline, long seen, String by) {
         Ruleset live = lockAt(seen);
         Limits limits = valid(() -> new Limits(review, decline));
-        store.addRevision(new Ruleset(live.revision() + 1, limits, live.rules()), Action.LIMITS, null, by);
+        store.addRevision(
+                new Ruleset(live.revision() + 1, limits, live.rules(), live.shadows()), Action.LIMITS, null, by);
+    }
+
+    /** Lets a version answer next to the live ones without deciding anything. It replaces another shadow of the rule. */
+    @Transactional
+    void shadow(String id, int version, long seen, String by) {
+        Ruleset live = lockAt(seen);
+        existing(id);
+        Rule rule = version(id, version);
+        if (live.rules().contains(rule)) {
+            throw conflict("already_live", "Version %d of %s is live already.".formatted(version, id));
+        }
+        if (live.shadows().contains(rule)) {
+            throw conflict("already_in_shadow", "Version %d of %s is in shadow already.".formatted(version, id));
+        }
+        store.addRevision(
+                valid(() ->
+                        new Ruleset(live.revision() + 1, live.limits(), live.rules(), with(live.shadows(), id, rule))),
+                Action.SHADOW,
+                id,
+                by);
+    }
+
+    @Transactional
+    void endShadow(String id, long seen, String by) {
+        Ruleset live = lockAt(seen);
+        existing(id);
+        List<Rule> shadows = with(live.shadows(), id, null);
+        if (shadows.size() == live.shadows().size()) {
+            throw conflict("not_in_shadow", "No version of %s is in shadow.".formatted(id));
+        }
+        store.addRevision(
+                new Ruleset(live.revision() + 1, live.limits(), live.rules(), shadows), Action.END_SHADOW, id, by);
     }
 
     /** The live set, which cannot change until the end of the transaction. */
@@ -179,12 +218,21 @@ class RuleService {
     }
 
     private void change(Ruleset live, String id, @Nullable Rule replacement, Action action, String by) {
-        List<Rule> rules = new ArrayList<>(live.rules());
-        rules.removeIf(rule -> rule.id().equals(id));
+        List<Rule> rules = with(live.rules(), id, replacement);
+        // Whoever becomes live has done its time in shadow.
+        List<Rule> shadows =
+                live.shadows().stream().filter(rule -> !rules.contains(rule)).toList();
+        store.addRevision(valid(() -> new Ruleset(live.revision() + 1, live.limits(), rules, shadows)), action, id, by);
+    }
+
+    /** The rules with another version of one of them, or without it. */
+    private static List<Rule> with(List<Rule> rules, String id, @Nullable Rule replacement) {
+        List<Rule> changed = new ArrayList<>(rules);
+        changed.removeIf(rule -> rule.id().equals(id));
         if (replacement != null) {
-            rules.add(replacement);
+            changed.add(replacement);
         }
-        store.addRevision(valid(() -> new Ruleset(live.revision() + 1, live.limits(), rules)), action, id, by);
+        return changed;
     }
 
     /** The domain checks the numbers. Its messages are made for people who write rules. */
