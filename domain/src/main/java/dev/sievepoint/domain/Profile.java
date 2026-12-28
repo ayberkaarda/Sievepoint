@@ -7,20 +7,20 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Map;
-import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
 /**
  * What is known about a customer beyond the last day.
  *
+ * @param begin the earliest time at which the customer paid, as far as we know
  * @param newest the latest time at which the customer paid
  * @param devices the devices that were used last
  * @param days how much was spent on each of the last days, in UTC
  */
-public record Profile(Instant newest, SortedMap<String, Device> devices, SortedMap<LocalDate, Day> days) {
+public record Profile(
+        Instant begin, Instant newest, SortedMap<String, Device> devices, SortedMap<LocalDate, Day> days) {
 
     static final int USUAL_DAYS = 30;
     static final int MOST_DEVICES = 50;
@@ -50,11 +50,13 @@ public record Profile(Instant newest, SortedMap<String, Device> devices, SortedM
     }
 
     static Profile of(Payment first) {
-        return new Profile(first.at(), Collections.emptySortedMap(), Collections.emptySortedMap()).with(first);
+        return new Profile(first.at(), first.at(), Collections.emptySortedMap(), Collections.emptySortedMap())
+                .with(first);
     }
 
     /** The profile after a payment. Within the grace period the order of payments makes no difference. */
     Profile with(Payment payment) {
+        Instant earliest = payment.at().isBefore(begin) ? payment.at() : begin;
         Instant latest = payment.at().isAfter(newest) ? payment.at() : newest;
 
         SortedMap<String, Device> allDevices = new TreeMap<>(devices);
@@ -73,12 +75,7 @@ public record Profile(Instant newest, SortedMap<String, Device> devices, SortedM
         // One day more than is asked for: a late payment can belong to the day before.
         LocalDate oldest = dayOf(latest).minusDays(USUAL_DAYS + 1L);
         allDays.headMap(oldest).clear();
-        return new Profile(latest, allDevices, allDays);
-    }
-
-    /** When the oldest known device was used for the first time. */
-    Optional<Instant> begin() {
-        return devices.values().stream().map(Device::first).min(Comparator.naturalOrder());
+        return new Profile(earliest, latest, allDevices, allDays);
     }
 
     /** Full days only, so that the answer does not depend on the hour or on the payment itself. */

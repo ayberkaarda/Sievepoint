@@ -64,7 +64,7 @@ final class StoredMemory implements Memory {
         profile.devices().forEach((id, device) -> devices.put(id, new StoredDevice(device.first(), device.last())));
         List<StoredDay> days = new ArrayList<>();
         profile.days().forEach((date, day) -> days.add(new StoredDay(date, day.payments(), day.cents())));
-        profiles.put(customer, StateFormat.bytes(new StoredProfile(profile.newest(), devices, days)));
+        profiles.put(customer, StateFormat.bytes(new StoredProfile(profile.begin(), profile.newest(), devices, days)));
     }
 
     private static Profile read(StoredProfile stored) {
@@ -73,7 +73,7 @@ final class StoredMemory implements Memory {
                 .forEach((id, device) -> devices.put(id, new Profile.Device(device.getFirst(), device.getLast())));
         SortedMap<LocalDate, Profile.Day> days = new TreeMap<>();
         stored.getDays().forEach(day -> days.put(day.getDay(), new Profile.Day(day.getPayments(), day.getCents())));
-        return new Profile(stored.getNewest(), devices, days);
+        return new Profile(stored.getBegin(), stored.getNewest(), devices, days);
     }
 
     @Override
@@ -117,7 +117,9 @@ final class StoredMemory implements Memory {
                         place.country(),
                         place.latitude(),
                         place.longitude(),
-                        payment.counts())));
+                        payment.print(),
+                        payment.counts(),
+                        payment.known())));
     }
 
     @Override
@@ -125,7 +127,11 @@ final class StoredMemory implements Memory {
         List<Bytes> old = new ArrayList<>();
         try (KeyValueIterator<Bytes, byte[]> entries = history.range(
                 HistoryKey.from(customer, Instant.EPOCH), HistoryKey.until(customer, before.minusMillis(1)))) {
-            entries.forEachRemaining(entry -> old.add(entry.key));
+            entries.forEachRemaining(entry -> {
+                if (read(entry).known().isBefore(before)) {
+                    old.add(entry.key);
+                }
+            });
         }
         old.forEach(history::delete);
     }
@@ -138,6 +144,7 @@ final class StoredMemory implements Memory {
     private static PastPayment read(String id, Instant at, byte[] value) {
         StoredPayment stored = StateFormat.payment(value);
         Place place = new Place(stored.getCity(), stored.getCountry(), stored.getLatitude(), stored.getLongitude());
-        return new PastPayment(id, at, stored.getAmountCents(), place, stored.getCounts());
+        return new PastPayment(
+                id, at, stored.getAmountCents(), place, stored.getPrint(), stored.getCounts(), stored.getKnown());
     }
 }

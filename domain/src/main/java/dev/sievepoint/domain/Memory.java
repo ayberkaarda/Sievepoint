@@ -15,7 +15,7 @@ public interface Memory {
     Optional<PastPayment> find(String customer, String id, Instant at);
 
     /**
-     * Everything that the customer paid in a range of time, oldest first and by ID at the same time.
+     * Everything that the customer paid in a range of time, oldest first. At the same time they are sorted by the bytes of the ID in UTF-8, on every kind of memory.
      *
      * @param after not included
      * @param until included
@@ -27,6 +27,6 @@ public interface Memory {
 
     void remember(String customer, PastPayment payment);
 
-    /** Forgets everything before a time. */
+    /** Forgets every payment that is known since before a time, see {@link PastPayment#known}. */
     void forget(String customer, Instant before);
 }

@@ -213,4 +213,85 @@ class HistoryTest {
         ask(amount, at(Duration.ZERO));
         assertThat(ask(amount, at(Duration.ofHours(-1))).matched()).isTrue();
     }
+
+    @Test
+    void whatIsRepeatedAtOnceIsKnownHoweverLateItCame() {
+        send(FAST, at(Duration.ofDays(3)));
+        Payment old = at(Duration.ZERO);
+        assertThat(decide(FAST, old).lateness()).isEqualTo(Lateness.TOO_LATE);
+        assertThat(send(FAST, old)).isInstanceOf(Verdict.Repeated.class);
+
+        // Also if the customer paid in the meantime, but not forever.
+        send(FAST, at(Duration.ofDays(3).plusHours(20)));
+        assertThat(send(FAST, old)).isInstanceOf(Verdict.Repeated.class);
+        send(FAST, at(Duration.ofDays(5)));
+        assertThat(send(FAST, old)).isInstanceOf(Verdict.Decided.class);
+    }
+
+    @Test
+    void anotherCardDeviceOrMerchantIsAConflict() {
+        Payment first = at(Duration.ZERO);
+        send(FAST, first);
+        assertThat(send(FAST, with("DEV-9", first))).isInstanceOf(Verdict.Conflicting.class);
+        assertThat(send(
+                        FAST,
+                        new Payment(
+                                first.id(),
+                                first.customer(),
+                                "CRD-9",
+                                first.amountCents(),
+                                first.currency(),
+                                first.at(),
+                                first.place(),
+                                first.device(),
+                                first.merchant())))
+                .isInstanceOf(Verdict.Conflicting.class);
+        assertThat(send(FAST, first)).isInstanceOf(Verdict.Repeated.class);
+    }
+
+    @Test
+    void aLimitIsComparedExactly() {
+        // The mean of these is 100.5 cents, so five times as much is 502.5.
+        for (int day = -4; day < 0; day++) {
+            ask(UNUSUAL, over(day % 2 == 0 ? 100 : 101, at(Duration.ofDays(day))));
+        }
+        assertThat(ask(UNUSUAL, over(502, at(Duration.ZERO))).matched()).isFalse();
+        assertThat(ask(UNUSUAL, over(503, at(Duration.ofSeconds(1)))).matched()).isTrue();
+    }
+
+    @Test
+    void aLittleTooFastIsTooFast() {
+        long metres = BERLIN.metresTo(LISBON);
+        // 900 km/h are 0.25 metres in a millisecond.
+        ask(FAST, at(Duration.ZERO));
+        assertThat(ask(FAST, in(LISBON, at(Duration.ofMillis(metres * 4)))).matched())
+                .isFalse();
+        ask(FAST, in(BERLIN, at(Duration.ofDays(1))));
+        assertThat(ask(FAST, in(LISBON, at(Duration.ofDays(1).plusMillis(metres * 4 - 1))))
+                        .matched())
+                .isTrue();
+    }
+
+    @Test
+    void manyNewDevicesDoNotHideThatThereWasAPaymentBefore() {
+        Condition device = new Condition.NewDevice(Duration.ofHours(1));
+        ask(device, at(Duration.ZERO));
+        for (int number = 0; number < Profile.MOST_DEVICES; number++) {
+            ask(device, with("DEV-X" + number, at(Duration.ofSeconds(120 + number))));
+        }
+        assertThat(ask(device, with("DEV-Y", at(Duration.ofSeconds(60)))).status())
+                .isEqualTo(Status.MATCHED);
+    }
+
+    @Test
+    void theHeapSortsIdsLikeTheDisk() {
+        // As UTF-16 the first one is the greater one, and as UTF-8 the second.
+        for (String id : List.of("\uffee", "\ud83d\ude00")) {
+            memory.remember("CUS-1", new PastPayment(id, NOON, 1, BERLIN, 0, true, NOON));
+        }
+        assertThat(memory.lastUntil("CUS-1", NOON).orElseThrow().id()).isEqualTo("\ud83d\ude00");
+        assertThat(memory.between("CUS-1", NOON.minusMillis(1), NOON))
+                .extracting(PastPayment::id)
+                .containsExactly("\uffee", "\ud83d\ude00");
+    }
 }
