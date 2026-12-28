@@ -50,7 +50,7 @@ flowchart LR
 | `transactions` | customer | Payments to decide about | 12 |
 | `decisions` | customer | The payment, the outcome and the reasons | 12 |
 | `transactions-dead-letters` | as it came | Records that are not a payment, with the reason and the origin in the headers | 1 |
-| `rulesets` | `live` | The rules that are live and in shadow, always as a whole | 1 |
+| `rulesets` | revision | Every set of rules that was ever live or in shadow, always as a whole. Never deleted | 1 |
 | `device-sightings` | device | Decided payments once more, for rules that need all customers of a device | 12 |
 | `alerts` | customer | What was found after the decision | 1 |
 | `labels` | payment | Which payments were fraud. The generator writes it, and the engine never reads it | 1 |
@@ -67,8 +67,8 @@ flowchart TB
     readable -- no --> dead([dead letters: MALFORMED])
     readable -- yes --> possible{can be true?}
     possible -- no --> invalid([dead letters: INVALID])
-    possible -- yes --> key{key is the customer?}
-    key -- no --> wrong([dead letters: WRONG_KEY])
+    possible -- yes --> key{key is the customer, on the right partition?}
+    key -- no --> wrong([dead letters: WRONG_KEY, WRONG_PARTITION])
     key -- yes --> known{decided before?}
     known -- yes, the same --> nothing([nothing: the decision is there])
     known -- yes, with other values --> conflict([dead letters: CONFLICT])
@@ -165,7 +165,7 @@ Every call of the API has a key: `Authorization: Bearer ...`. The database only 
 | Role | May |
 | --- | --- |
 | `READER` | Read rules and decisions |
-| `ANALYST` | Also mark cases and start replays |
+| `ANALYST` | Also read and mark cases, and start and read replays |
 | `ADMIN` | Also change rules and keys |
 
 The document of the API is in [openapi.json](openapi.json), and a running server shows it at `/docs`.
@@ -175,6 +175,9 @@ The document of the API is in [openapi.json](openapi.json), and a running server
 | What | What happens |
 | --- | --- |
 | A record cannot be read | It goes to the dead letters, the next one is decided |
+| A sender divides customers in another way than the Kafka client for Java | Its payments go to the dead letters as `WRONG_PARTITION`. The history of one customer in two places would give wrong answers without a word. Clients based on librdkafka need `partitioner=murmur2_random` |
+| Two payments have the same ID | If customer and time are the same too, it is a repetition or a conflict, see [ADR-0007](adr/0007-late-payments.md). Otherwise the engine decides about both. PostgreSQL has the first one in `decision` and the other in `reused_id`, and the log says so. It is a mistake of the sender |
+| A topic exists with other partitions or times | The setup stops and says which one |
 | A schema is unknown | The same. Whoever sent it did not use a registered one |
 | The registry is away | Schemas that are known go on working. For an unknown one the engine waits and tries again: that is not the fault of the payment, so it is not put aside |
 | The engine dies | The open transaction is discarded. After 10 seconds the others notice, read the history from Kafka and go on after the last commit |
@@ -183,7 +186,7 @@ The document of the API is in [openapi.json](openapi.json), and a running server
 | The server or PostgreSQL is away | The engine goes on with the rules that it has. Decisions wait in Kafka until they can be copied |
 | There are no rules yet | The engine waits. Payments are decided when the server has published the first revision |
 | A process dies during a replay | Another one starts it again after a minute, three times at most |
-| An engine does not know a kind of rule | It is older than the server. It goes on with the revision before and says so in its log |
+| An engine does not know a kind of rule | It is older than the server. It goes on with the newest revision that it knows, also after a restart, and says so in its log |
 
 ## Phases
 

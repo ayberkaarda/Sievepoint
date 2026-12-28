@@ -10,7 +10,7 @@ A decision should be reproducible, and saying so is not enough. And people want 
 
 - **A replay is a plain reader.** It has no consumer group, writes to no topic, and keeps the history of customers on its own heap. There is no way from it to the state of the engine.
 - **It uses the class that the engine uses.** Reading a record, refusing it and deciding are shared code. Only the place where the history is kept differs.
-- **Both topics have the same partitions, and the engine writes one decision for each new payment, in order.** So the replay reads them like a zip. The next decision says which revision was live, and afterwards it has to be equal in everything but the time at which it was made. If the order does not fit, the replay stops and says so.
+- **Both topics have the same partitions, and the engine writes one decision for each new payment, in order.** So the replay reads them like a zip. The next decision says which revision was live, and afterwards it has to be equal in everything but the time at which it was made. It looks at the payments that the engine has committed, so each of them has to have a decision. If one is missing or the order does not fit, the replay stops and says so.
 - **A digest over all decisions** makes the result one line: two runs with the same digest came to the same decisions.
 - **A version is asked in the way of a shadow,** so one pass compares it with what was live.
 - **It runs in a second process of the server.** The request puts a row into a table, and the process takes it. If it dies, another one takes over after a minute.
