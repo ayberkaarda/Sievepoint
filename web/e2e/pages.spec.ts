@@ -113,6 +113,15 @@ test('a comparison says what would change and who was right', async ({ page, isM
   await expect(page.getByText(/Spending v2 ran in shadow/)).toBeVisible();
 });
 
+test('the ID of a payment may look like the name of a file', async ({ page, request }) => {
+  const id = 'TXN-ABCDEFGH.js';
+  const answer = await request.get(`/v1/decisions/${id}`, { headers: { Authorization: `Bearer ${KEY}` } });
+  expect(answer.status()).toBe(404);
+  expect(answer.headers()['content-type']).toContain('json');
+  await open(page, `/payments/${id}`);
+  await expect(page.getByRole('heading', { name: 'There is no such payment.' })).toBeVisible();
+});
+
 test('a key that may only read sees rules and payments', async ({ page, request }) => {
   await withKey(request, 'READER', async ({ secret }) => {
     await open(page, '/cases', secret);
