@@ -16,10 +16,14 @@ import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +41,7 @@ import tools.jackson.databind.JsonNode;
         properties = {
             "sievepoint.replay.transactions=replayed-transactions",
             "sievepoint.replay.decisions=replayed-decisions",
+            "sievepoint.replay.engine=replayed-engine",
             "sievepoint.replay.ask=50ms"
         })
 class ReplayTest {
@@ -70,6 +75,14 @@ class ReplayTest {
         }
     }
 
+    private static void commit(Map<TopicPartition, OffsetAndMetadata> done) {
+        try (Admin admin = Admin.create(Map.of("bootstrap.servers", Infrastructure.kafka()))) {
+            admin.alterConsumerGroupOffsets("replayed-engine", done).all().get();
+        } catch (InterruptedException | ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private JsonNode finished(Map<String, ?> request) {
         String id = api.admin().post("/v1/replays", request).expect(202).text("id");
         String path = "/v1/replays/" + id;
@@ -81,6 +94,7 @@ class ReplayTest {
     @Test
     void decidesAgainFromTheTopics() {
         Decider engine = new Decider(new HeapMemory());
+        Map<TopicPartition, OffsetAndMetadata> done = new HashMap<>();
         for (int number = 0; number < 300; number++) {
             Payment payment = new Payment(
                     "TXN-" + number,
@@ -94,16 +108,22 @@ class ReplayTest {
                     "MER-1");
             byte[] sent =
                     Schemas.<Transaction>serializer(registry).serialize(Topics.TRANSACTIONS, Wire.toWire(payment));
-            var stored = kafka.send("replayed-transactions", number % 2, payment.customer(), sent)
+            var stored = kafka.send("replayed-transactions", payment.customer(), sent)
                     .join()
                     .getRecordMetadata();
+            done.put(
+                    new TopicPartition("replayed-transactions", stored.partition()),
+                    new OffsetAndMetadata(stored.offset() + 1));
             Verdict.Decided verdict = (Verdict.Decided) engine.decide(payment, Ruleset.initial());
             Decision decision =
                     Wire.toWire(verdict.decision(), Instant.ofEpochMilli(stored.timestamp()), Instant.now());
             byte[] made = Schemas.<Decision>serializer(registry).serialize(Topics.DECISIONS, decision);
-            kafka.send("replayed-decisions", number % 2, payment.customer(), made)
-                    .join();
+            kafka.send("replayed-decisions", payment.customer(), made).join();
         }
+
+        // The engine has not come to these yet.
+        kafka.send("replayed-transactions", "CUS-0", new byte[] {1}).join();
+        commit(done);
 
         JsonNode report = finished(Map.of()).path("report");
         assertThat(report.path("payments").asInt()).isEqualTo(300);
@@ -135,6 +155,10 @@ class ReplayTest {
                 .isEqualTo("invalid_replay");
         assertThat(api.admin()
                         .post("/v1/replays", Map.of("from", NOON.plusSeconds(1), "until", NOON))
+                        .problem(400))
+                .isEqualTo("invalid_replay");
+        assertThat(api.admin()
+                        .post("/v1/replays", Map.of("from", NOON, "until", NOON.plusNanos(1)))
                         .problem(400))
                 .isEqualTo("invalid_replay");
         assertThat(api.with("READER").post("/v1/replays", Map.of()).problem(403))

@@ -6,7 +6,6 @@ import dev.sievepoint.domain.Decider;
 import dev.sievepoint.domain.HeapMemory;
 import dev.sievepoint.domain.Payment;
 import dev.sievepoint.domain.Rule;
-import dev.sievepoint.domain.RuleResult;
 import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.domain.Shadow;
 import dev.sievepoint.domain.Verdict;
@@ -24,7 +23,6 @@ import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.LongFunction;
 import java.util.function.Predicate;
@@ -89,7 +87,7 @@ final class PartitionReplay {
     }
 
     /**
-     * Goes on until there are no more decisions.
+     * Goes on to the last payment that the engine is done with. All of them must have a decision.
      *
      * @param complete whether both topics are there from their beginning
      */
@@ -99,36 +97,40 @@ final class PartitionReplay {
             boolean complete,
             Runnable progress) {
         Decision next = null;
+        Ruleset live = null;
         while (transactions.hasNext()) {
-            if (next == null) {
-                if (!decisions.hasNext()) {
-                    return;
-                }
-                next = decisions.next();
-            }
             ConsumerRecord<byte[], byte[]> message = transactions.next();
             Instant received = Instant.ofEpochMilli(message.timestamp());
-            while (!complete && next.getReceivedAt().isBefore(received)) {
-                // Its payment is not in the topic any more.
+            // If the first payments are not in the topic any more, their decisions belong to nothing.
+            while (next == null || (!complete && next.getReceivedAt().isBefore(received))) {
                 if (!decisions.hasNext()) {
-                    return;
+                    next = null;
+                    break;
                 }
                 next = decisions.next();
+                live = rules.apply(next.getRevision());
             }
             Payment payment;
             try {
-                payment = reader.read(message.key(), message.value(), received);
+                payment = reader.read(message.key(), message.value(), message.partition(), received);
             } catch (Refused e) {
                 continue;
             }
-            Ruleset live = rules.apply(next.getRevision());
-            if (!(decider.decide(payment, with(question.candidate(), live)) instanceof Verdict.Decided decided)) {
+            // Behind the last decision only repeated payments are allowed, and no rule is asked about those.
+            Ruleset asked = live == null ? Ruleset.initial() : live;
+            if (!(decider.decide(payment, asked, questions()) instanceof Verdict.Decided decided)) {
                 continue;
             }
-            if (!payment.id().equals(next.getTransaction().getId())) {
+            if (next == null
+                    || !payment.id().equals(next.getTransaction().getId())
+                    || !payment.customer().equals(next.getTransaction().getCustomerId())) {
                 if (complete) {
                     throw new OutOfStep("Payment %s was not the next one that was decided. That was %s"
-                            .formatted(payment.id(), next.getTransaction().getId()));
+                            .formatted(
+                                    payment.id(),
+                                    next == null
+                                            ? "nothing"
+                                            : next.getTransaction().getId()));
                 }
                 // Its decision is not in the topic any more. It still belongs to the history of the customer.
                 continue;
@@ -139,27 +141,31 @@ final class PartitionReplay {
             }
             next = null;
         }
-        if (next != null || decisions.hasNext()) {
-            throw new OutOfStep("There are decisions without a payment");
-        }
     }
 
     /** The candidate is asked in the way of a shadow, so one pass answers for both versions. */
-    private static Ruleset with(@Nullable Rule candidate, Ruleset live) {
-        if (candidate == null || live.rules().contains(candidate)) {
-            return live;
-        }
-        List<Rule> shadows = new ArrayList<>(live.shadows());
-        shadows.removeIf(rule -> rule.id().equals(candidate.id()));
-        if (shadows.size() == Ruleset.MOST_SHADOWS) {
-            shadows.removeFirst();
-        }
-        shadows.add(candidate);
-        return new Ruleset(live.revision(), live.limits(), live.rules(), shadows);
+    private List<Rule> questions() {
+        return question.candidate() == null ? List.of() : List.of(question.candidate());
     }
 
     private void compare(Decision before, dev.sievepoint.domain.Decision again, Instant received) {
-        Decision now = Wire.toWire(again, received, before.getDecidedAt());
+        List<Shadow> shadows = again.shadows();
+        if (question.candidate() != null) {
+            // Its answer is the last one, and the engine did not have the question.
+            compare(again, shadows.getLast());
+            shadows = shadows.subList(0, shadows.size() - 1);
+        }
+        Decision now = Wire.toWire(
+                new dev.sievepoint.domain.Decision(
+                        again.payment(),
+                        again.lateness(),
+                        again.outcome(),
+                        again.score(),
+                        again.revision(),
+                        again.results(),
+                        shadows),
+                received,
+                before.getDecidedAt());
         String was = Canonical.text(before);
         String is = Canonical.text(now);
         made.update(was.getBytes(UTF_8));
@@ -170,21 +176,11 @@ final class PartitionReplay {
         } else if (different.size() < MOST_DIFFERENT) {
             different.add(again.payment().id());
         }
-        if (question.candidate() != null) {
-            compare(again, question.candidate());
-        }
     }
 
-    private void compare(dev.sievepoint.domain.Decision again, Rule candidate) {
-        Optional<RuleResult> live = again.results().stream()
-                .filter(result -> result.ruleId().equals(candidate.id()))
-                .findFirst();
-        // Without a shadow the candidate itself was live.
-        Shadow shadow = again.shadows().stream()
-                .filter(answer -> answer.result().ruleId().equals(candidate.id()))
-                .findFirst()
-                .orElseGet(() -> new Shadow(live.orElseThrow(), again.score(), again.outcome()));
-        boolean liveMatched = live.map(RuleResult::matched).orElse(false);
+    private void compare(dev.sievepoint.domain.Decision again, Shadow shadow) {
+        boolean liveMatched = again.results().stream()
+                .anyMatch(result -> result.ruleId().equals(shadow.result().ruleId()) && result.matched());
         boolean matched = shadow.result().matched();
         Counted one = new Counted(1, fraud.test(again.payment().id()) ? 1 : 0);
         if (liveMatched && matched) {

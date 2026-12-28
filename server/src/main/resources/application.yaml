@@ -22,7 +22,7 @@ spring:
     # Done by a process of its own, see Migration.
     enabled: false
   kafka:
-    bootstrap-servers: ${SIEVEPOINT_KAFKA:localhost:19092}
+    bootstrap-servers: ${SIEVEPOINT_KAFKA:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
@@ -73,6 +73,8 @@ sievepoint:
     threads: ${SIEVEPOINT_REPLAY_THREADS:4}
     transactions: transactions
     decisions: decisions
+    # Its consumer group says how far it is.
+    engine: sievepoint-engine
   rules:
     publish: 500ms
     # Says the newest set again, in case the topic was lost or an old message arrived late.
