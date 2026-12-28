@@ -15,6 +15,9 @@ public final class GeneratorApplication {
         if (args.length == 1 && args[0].equals("audit")) {
             System.exit(Audit.run(settings) ? 0 : 1);
         }
+        if (args.length == 1 && args[0].equals("load")) {
+            System.exit(Load.run(settings) ? 0 : 1);
+        }
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         // Customers sleep during the first hours of a day. Real time begins at noon, or nothing would happen for a
         // while.
