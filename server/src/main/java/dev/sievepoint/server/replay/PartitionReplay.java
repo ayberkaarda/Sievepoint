@@ -87,16 +87,26 @@ final class PartitionReplay {
     }
 
     /**
-     * Goes on to the last payment that the engine is done with. All of them must have a decision.
+     * What the engine decided.
      *
-     * @param complete whether both topics are there from their beginning
+     * @param settled whether its payment is certainly among the ones that the replay reads. A younger decision can be
+     *     about a payment that came after the replay began
+     */
+    record Made(Decision decision, boolean settled) {}
+
+    /**
+     * Goes on to the last payment that the engine is done with. All of them must have one decision, and there must be no
+     * others.
+     *
+     * @param complete whether this partition of both topics is there from its beginning
      */
     void run(
             Iterator<ConsumerRecord<byte[], byte[]>> transactions,
-            Iterator<Decision> decisions,
+            Iterator<Made> decisions,
             boolean complete,
             Runnable progress) {
         Decision next = null;
+        boolean settled = false;
         Ruleset live = null;
         while (transactions.hasNext()) {
             ConsumerRecord<byte[], byte[]> message = transactions.next();
@@ -107,7 +117,9 @@ final class PartitionReplay {
                     next = null;
                     break;
                 }
-                next = decisions.next();
+                Made made = decisions.next();
+                next = made.decision();
+                settled = made.settled();
                 live = rules.apply(next.getRevision());
             }
             Payment payment;
@@ -140,6 +152,20 @@ final class PartitionReplay {
                 progress.run();
             }
             next = null;
+        }
+        if (complete) {
+            if (next != null) {
+                expectNewer(new Made(next, settled));
+            }
+            decisions.forEachRemaining(this::expectNewer);
+        }
+    }
+
+    /** Behind the last payment there may only be decisions about payments that this replay does not know. */
+    private void expectNewer(Made made) {
+        Payment payment = Wire.fromWire(made.decision().getTransaction());
+        if (made.settled() || !(decider.decide(payment, Ruleset.initial()) instanceof Verdict.Decided)) {
+            throw new OutOfStep("There is one more decision about %s, and no payment for it".formatted(payment.id()));
         }
     }
 
