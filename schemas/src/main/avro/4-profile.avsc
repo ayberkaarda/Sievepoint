@@ -1,0 +1,38 @@
+{
+  "type": "record",
+  "name": "StoredProfile",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "What the engine knows about a customer beyond the last day",
+  "fields": [
+    { "name": "newest", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    {
+      "name": "devices",
+      "type": {
+        "type": "map",
+        "values": {
+          "type": "record",
+          "name": "StoredDevice",
+          "fields": [
+            { "name": "first", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+            { "name": "last", "type": { "type": "long", "logicalType": "timestamp-millis" } }
+          ]
+        }
+      }
+    },
+    {
+      "name": "days",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "StoredDay",
+          "fields": [
+            { "name": "day", "type": { "type": "int", "logicalType": "date" } },
+            { "name": "payments", "type": "long" },
+            { "name": "cents", "type": "long" }
+          ]
+        }
+      }
+    }
+  ]
+}

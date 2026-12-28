@@ -52,6 +52,7 @@ public final class Wire {
                 .setTransaction(toWire(decision.payment()))
                 .setReceivedAt(received)
                 .setDecidedAt(decided)
+                .setLateness(Lateness.valueOf(decision.lateness().name()))
                 .setOutcome(Outcome.valueOf(decision.outcome().name()))
                 .setScore(decision.score())
                 .setRevision(decision.revision())
