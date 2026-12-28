@@ -1,5 +1,7 @@
 <configuration>
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <!-- The output is a table when the program measures. -->
+    <target>System.err</target>
     <encoder>
       <pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} %msg%n</pattern>
     </encoder>

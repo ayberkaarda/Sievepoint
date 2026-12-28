@@ -34,7 +34,7 @@ hit 10 engine 15
 hit 40 kafka 1
 hit 55 postgres 2
 wait "$load" || { cat "$SUMMARY" >&2; echo "FAIL not every payment got an answer" >&2; exit 1; }
-cat "$SUMMARY"
+grep "^[0-9]* p" "$SUMMARY"
 answer=$(compose run --rm -T generator audit) || { echo "$answer"; echo "FAIL payments and decisions differ" >&2; exit 1; }
 echo "$answer"
 decided=$(echo "$answer" | sed -n 's/^payments \([0-9]*\).*/\1/p')
