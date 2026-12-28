@@ -13,7 +13,7 @@ public final class Grace {
     public static final Duration PERIOD = Duration.ofMinutes(5);
 
     /** With this much of the past, every rule can be answered for every payment within the grace period. */
-    static final Duration KEPT = LONGEST_WINDOW.plus(PERIOD);
+    public static final Duration KEPT = LONGEST_WINDOW.plus(PERIOD);
 
     private Grace() {}
 

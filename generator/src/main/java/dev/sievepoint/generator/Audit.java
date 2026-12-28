@@ -3,9 +3,10 @@ package dev.sievepoint.generator;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.PaymentReader;
+import dev.sievepoint.schemas.PaymentReader.Refused;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
-import dev.sievepoint.schemas.Transaction;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.io.IOException;
 import java.time.Duration;
@@ -25,7 +26,6 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.Deserializer;
 
@@ -42,7 +42,7 @@ final class Audit {
         this.registry = registry;
     }
 
-    /** Returns whether every payment has exactly one decision. */
+    /** Returns whether every payment has exactly one decision and everything else is among the dead letters. */
     static boolean run(Settings settings) throws IOException, InterruptedException {
         try (SchemaRegistryClient registry = Schemas.client(settings.registry())) {
             return new Audit(settings, registry).run();
@@ -51,18 +51,22 @@ final class Audit {
 
     private boolean run() throws InterruptedException {
         Set<String> sent = new HashSet<>();
-        long[] unreadable = new long[1];
-        Deserializer<Transaction> transactions = Schemas.deserializer(registry);
+        long[] refused = new long[1];
+        Map<TopicPartition, Long> ends;
         try (Reader reader = new Reader(Topics.TRANSACTIONS)) {
-            Map<TopicPartition, Long> ends = reader.ends();
+            ends = reader.ends();
+            PaymentReader payments = new PaymentReader(registry, ends.size());
             waitForTheEngine(ends);
             reader.to(ends, message -> {
                 try {
-                    sent.add(transactions
-                            .deserialize(message.topic(), message.value())
-                            .getId());
-                } catch (SerializationException e) {
-                    unreadable[0]++;
+                    sent.add(payments.read(
+                                    message.key(),
+                                    message.value(),
+                                    message.partition(),
+                                    Instant.ofEpochMilli(message.timestamp()))
+                            .id());
+                } catch (Refused e) {
+                    refused[0]++;
                 }
             });
         }
@@ -80,16 +84,34 @@ final class Audit {
 
         Map<String, Integer> letters = new TreeMap<>();
         try (Reader reader = new Reader(Topics.DEAD_LETTERS)) {
-            reader.toTheEnd(message -> letters.merge(
-                    new String(message.headers().lastHeader("sievepoint.reason").value(), UTF_8), 1, Integer::sum));
+            reader.toTheEnd(message -> {
+                // Payments go on arriving, so there can be letters about newer ones.
+                String origin = header(message, "sievepoint.origin");
+                int at = origin.lastIndexOf('@');
+                int dash = origin.lastIndexOf('-', at);
+                TopicPartition from =
+                        new TopicPartition(origin.substring(0, dash), Integer.parseInt(origin.substring(dash + 1, at)));
+                if (Long.parseLong(origin.substring(at + 1)) < ends.get(from)) {
+                    letters.merge(header(message, "sievepoint.reason"), 1, Integer::sum);
+                }
+            });
         }
 
         long missing = sent.stream().filter(id -> !decided.containsKey(id)).count();
         long repeated = decided.values().stream().filter(count -> count > 1).count();
+        // The engine only finds out about a conflict because it knows the other payment.
+        long expected = letters.entrySet().stream()
+                .filter(reason -> !reason.getKey().equals("CONFLICT"))
+                .mapToLong(Map.Entry::getValue)
+                .sum();
         System.out.printf(
-                "payments %d, missing %d, decided more than once %d, outcomes %s%nunreadable records %d, dead letters %s%n",
-                sent.size(), missing, repeated, outcomes, unreadable[0], letters);
-        return !sent.isEmpty() && missing == 0 && repeated == 0;
+                "payments %d, missing %d, decided more than once %d, outcomes %s%nrefused records %d, dead letters %s%n",
+                sent.size(), missing, repeated, outcomes, refused[0], letters);
+        return !sent.isEmpty() && missing == 0 && repeated == 0 && refused[0] == expected;
+    }
+
+    private static String header(ConsumerRecord<byte[], byte[]> message, String name) {
+        return new String(message.headers().lastHeader(name).value(), UTF_8);
     }
 
     /** The engine commits where it is together with what it decided, so afterwards every decision is there. */

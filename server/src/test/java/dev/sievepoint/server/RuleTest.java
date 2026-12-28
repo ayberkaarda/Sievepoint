@@ -196,7 +196,8 @@ class RuleTest {
             long end = consumer.endOffsets(List.of(topic)).get(topic);
             while (consumer.position(topic) < end) {
                 for (var message : consumer.poll(Duration.ofMillis(200))) {
-                    assertThat(message.key()).isEqualTo(Topics.LIVE);
+                    assertThat(message.key())
+                            .isEqualTo(Long.toString(message.value().getRevision()));
                     assertThat(message.value().getRevision()).isGreaterThanOrEqualTo(newest);
                     newest = message.value().getRevision();
                     published.put(newest, Wire.fromWire(message.value()));
@@ -220,6 +221,11 @@ class RuleTest {
                 "update decision set outcome = 'APPROVE'")) {
             assertThatThrownBy(() -> service.sql(forbidden).update()).hasStackTraceContaining("permission denied");
         }
+        // Engines used this revision without the rule, and a replay would use it with it.
+        assertThatThrownBy(() -> service.sql("""
+                        insert into revision_rule (revision, rule_id, version, mode)
+                        select 1, rule_id, version, 'SHADOW' from rule_version where rule_id = 'amount' and version = 1
+                        """).update()).hasStackTraceContaining("revision 1 is complete");
     }
 
     @Test

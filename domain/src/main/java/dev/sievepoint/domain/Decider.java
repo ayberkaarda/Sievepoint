@@ -24,6 +24,16 @@ public final class Decider {
 
     /** Decides about a payment and remembers it. */
     public Verdict decide(Payment payment, Ruleset ruleset) {
+        return decide(payment, ruleset, List.of());
+    }
+
+    /**
+     * Decides about a payment and remembers it.
+     *
+     * @param questions versions that are asked as well, as if they were in shadow. Their answers come after those of the
+     *     set
+     */
+    public Verdict decide(Payment payment, Ruleset ruleset, List<Rule> questions) {
         String customer = payment.customer();
         Optional<PastPayment> known = memory.find(customer, payment.id(), payment.at());
         if (known.isPresent()) {
@@ -37,7 +47,7 @@ public final class Decider {
                 .map(rule -> ask(rule, payment, profile, lateness))
                 .toList();
         int score = score(results.stream());
-        List<Shadow> shadows = ruleset.shadows().stream()
+        List<Shadow> shadows = Stream.concat(ruleset.shadows().stream(), questions.stream())
                 .map(rule -> shadow(ask(rule, payment, profile, lateness), results, ruleset.limits(), lateness))
                 .toList();
         remember(payment, profile, lateness);
@@ -65,14 +75,13 @@ public final class Decider {
     private void remember(Payment payment, Optional<Profile> profile, Lateness lateness) {
         String customer = payment.customer();
         if (lateness == Lateness.TOO_LATE) {
-            // Older ones would never be forgotten again.
-            if (!payment.at().isBefore(profile.orElseThrow().newest().minus(Grace.KEPT))) {
-                memory.remember(customer, PastPayment.of(payment, false));
-            }
+            // Whoever sends it again gets no second answer, however old it is.
+            memory.remember(
+                    customer, PastPayment.tooLate(payment, profile.orElseThrow().newest()));
             return;
         }
         Profile after = profile.map(before -> before.with(payment)).orElseGet(() -> Profile.of(payment));
-        memory.remember(customer, PastPayment.of(payment, true));
+        memory.remember(customer, PastPayment.of(payment));
         memory.save(customer, after);
         forget(customer, after.newest());
     }
@@ -127,7 +136,8 @@ public final class Decider {
         long metres = before.place().metresTo(payment.place());
         Duration took = Duration.between(before.at(), payment.at());
         // Two payments in the same millisecond are not infinitely fast.
-        long kmh = metres * 3600 / Math.max(1, took.toMillis());
+        // Rounded up, so it is over a limit exactly if the speed is.
+        long kmh = Math.ceilDiv(metres * 3600, Math.max(1, took.toMillis()));
         return result(
                 rule,
                 kmh > travel.overKmh() && metres >= travel.fromKm() * 1000L,
@@ -143,7 +153,7 @@ public final class Decider {
     private static RuleResult device(
             Rule rule, Condition.NewDevice device, Payment payment, Optional<Profile> profile) {
         // The first device of a customer is new by nature.
-        Optional<Instant> begin = profile.flatMap(Profile::begin).filter(first -> first.isBefore(payment.at()));
+        Optional<Instant> begin = profile.map(Profile::begin).filter(first -> first.isBefore(payment.at()));
         if (begin.isEmpty()) {
             return notApplicable(rule, "NO_EARLIER_PAYMENT");
         }
@@ -169,14 +179,14 @@ public final class Decider {
         if (usual.payments() < spending.minPayments()) {
             return notApplicable(rule, "TOO_FEW_PAYMENTS");
         }
-        long mean = Math.max(1, usual.cents() / usual.payments());
-        long percent = payment.amountCents() * 100 / mean;
+        // Not by the rounded mean, or a payment just below the limit could be over it.
+        long percent = payment.amountCents() * 100 * usual.payments() / usual.cents();
         return result(
                 rule,
                 percent >= spending.atLeastPercent(),
                 Map.of(
                         "amountCents", text(payment.amountCents()),
-                        "usualCents", text(mean),
+                        "usualCents", text(usual.cents() / usual.payments()),
                         "payments", text(usual.payments()),
                         "percent", text(percent)));
     }

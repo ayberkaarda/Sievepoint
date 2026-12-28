@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Properties;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.streams.CloseOptions;
 import org.apache.kafka.streams.CloseOptions.GroupMembershipOperation;
 import org.apache.kafka.streams.KafkaStreams;
@@ -38,7 +39,8 @@ class EngineConfiguration {
 
     @Bean(destroyMethod = "")
     KafkaStreams streams(EngineProperties properties, SchemaRegistryClient registry, Clock clock) {
-        KafkaStreams streams = new KafkaStreams(EngineTopology.create(registry, clock), settings(properties));
+        KafkaStreams streams =
+                new KafkaStreams(EngineTopology.create(registry, clock, Setup.PARTITIONS), settings(properties));
         streams.setUncaughtExceptionHandler(new Restart());
         streams.setStateListener((now, before) -> log.info("The engine went from {} to {}", before, now));
         return streams;
@@ -64,6 +66,8 @@ class EngineConfiguration {
         settings.put(StreamsConfig.PROCESSING_GUARANTEE_CONFIG, StreamsConfig.EXACTLY_ONCE_V2);
         settings.put(
                 StreamsConfig.COMMIT_INTERVAL_MS_CONFIG, properties.commit().toMillis());
+        // What is put aside is larger than what came: the reason is added.
+        settings.put(StreamsConfig.producerPrefix(ProducerConfig.MAX_REQUEST_SIZE_CONFIG), Setup.LARGEST_LETTER);
         // An instance that dies says nothing. Its payments wait until the others notice.
         settings.put(StreamsConfig.consumerPrefix(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG), 10_000);
         settings.put(StreamsConfig.consumerPrefix(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG), 2_000);

@@ -26,6 +26,9 @@ class KeyTest {
             Api.Client client = api.with(role);
             assertThat(client.get("/v1/me").expect(200).text("role")).isEqualTo(role);
             client.get("/v1/rules").expect(200);
+            for (String path : new String[] {"/v1/cases", "/v1/replays"}) {
+                assertThat(client.get(path).status()).isEqualTo(role.equals("READER") ? 403 : 200);
+            }
             assertThat(client.get("/v1/keys").problem(403)).isEqualTo("forbidden");
             assertThat(client.post("/v1/rules/amount/retire", Map.of("revision", 1))
                             .problem(403))
@@ -43,7 +46,10 @@ class KeyTest {
                 .expect(201)
                 .body();
         String id = created.path("id").asString();
+        Api.Client holder = api.holding(created.path("secret").asString());
+        holder.get("/v1/rules").expect(200);
         api.admin().send(HttpMethod.DELETE, "/v1/keys/" + id, null).expect(204);
+        assertThat(holder.get("/v1/rules").problem(401)).isEqualTo("unauthenticated");
 
         assertThat(api.admin().send(HttpMethod.DELETE, "/v1/keys/" + id, null).problem(404))
                 .isEqualTo("not_found");

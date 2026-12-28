@@ -9,6 +9,8 @@
     { "name": "country", "type": "string" },
     { "name": "latitude", "type": "double" },
     { "name": "longitude", "type": "double" },
-    { "name": "counts", "type": "boolean" }
+    { "name": "print", "type": "long", "doc": "Stands for the card, the device and the merchant." },
+    { "name": "counts", "type": "boolean" },
+    { "name": "known", "type": { "type": "long", "logicalType": "timestamp-millis" } }
   ]
 }

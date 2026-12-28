@@ -12,10 +12,8 @@ public final class Topics {
     /** Records that are not a payment, byte for byte as they came, with the reason in the headers. */
     public static final String DEAD_LETTERS = "transactions-dead-letters";
 
-    /** The rules that are live. One record with the key {@link #LIVE}, always the whole set. */
+    /** Every revision of the rules, always the whole set. The key is the revision, so none of them is ever deleted. */
     public static final String RULESETS = "rulesets";
-
-    public static final String LIVE = "live";
 
     /** Which payments were fraud. The engine does not read it. */
     public static final String LABELS = "labels";

@@ -16,6 +16,7 @@ import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.PaymentReader;
 import dev.sievepoint.schemas.Schemas;
+import dev.sievepoint.schemas.ShadowResult;
 import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
@@ -104,7 +105,7 @@ class PartitionReplayTest {
 
     private ReplayReport replay(Question question, boolean complete) {
         PartitionReplay replay = new PartitionReplay(
-                question, rules::get, Set.of("TXN-3", "TXN-4")::contains, new PaymentReader(registry));
+                question, rules::get, Set.of("TXN-3", "TXN-4")::contains, new PaymentReader(registry, 1));
         replay.run(transactions.iterator(), decisions.iterator(), complete, () -> {});
         return PartitionReplay.report(List.of(replay), complete, question.candidate() != null);
     }
@@ -180,6 +181,11 @@ class PartitionReplayTest {
 
     @Test
     void topicsThatDoNotFitAreRefused() {
+        Decision last = decisions.removeLast();
+        assertThatThrownBy(() -> replay(new Question(null, null, null), true))
+                .isInstanceOf(OutOfStep.class)
+                .hasMessageContaining("TXN-499");
+        decisions.add(last);
         decisions.remove(100);
         assertThatThrownBy(() -> replay(new Question(null, null, null), true)).isInstanceOf(OutOfStep.class);
     }
@@ -195,5 +201,36 @@ class PartitionReplayTest {
         assertThat(report.complete()).isFalse();
         assertThat(report.payments()).isBetween(300L, 310L);
         assertThat(report.identical()).isLessThan(report.payments());
+    }
+
+    @Test
+    void whatACandidateSaidBelongsToTheDecision() {
+        Decision decision = decisions.get(400);
+        ShadowResult shadow = decision.getShadows().getFirst();
+        decisions.set(
+                400,
+                Decision.newBuilder(decision)
+                        .setShadows(List.of(ShadowResult.newBuilder(shadow)
+                                .setScore(shadow.getScore() + 1)
+                                .build()))
+                        .build());
+
+        for (Rule candidate : new Rule[] {null, CANDIDATE}) {
+            ReplayReport report = replay(new Question(candidate, null, null), true);
+            assertThat(report.different()).containsExactly("TXN-400");
+            assertThat(report.replayDigest()).isNotEqualTo(report.digest());
+        }
+    }
+
+    @Test
+    void theAskedVersionAnswersAndNotTheOneThatWasInShadow() {
+        Rule other = new Rule("travel", 2, 5, new Condition.Travel(50, 1));
+        ReplayReport.Comparison strict =
+                replay(new Question(other, null, null), true).comparison();
+        Rule never = new Rule("travel", 3, 5, new Condition.Travel(2_000, 5_000));
+        ReplayReport.Comparison lax =
+                replay(new Question(never, null, null), true).comparison();
+        assertThat(strict.onlyCandidate().payments()).isPositive();
+        assertThat(lax.onlyCandidate().payments()).isZero();
     }
 }

@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,7 @@ class Replayer {
     private final String kafka;
     private final String transactions;
     private final String decisions;
+    private final String group;
     private final int threads;
     private final SchemaRegistryClient registry;
     private final RuleBook rules;
@@ -55,12 +57,14 @@ class Replayer {
             @Value("${spring.kafka.bootstrap-servers}") String kafka,
             @Value("${sievepoint.replay.transactions}") String transactions,
             @Value("${sievepoint.replay.decisions}") String decisions,
+            @Value("${sievepoint.replay.engine}") String group,
             @Value("${sievepoint.replay.threads}") int threads,
             SchemaRegistryClient registry,
             RuleBook rules) {
         this.kafka = kafka;
         this.transactions = transactions;
         this.decisions = decisions;
+        this.group = group;
         this.threads = threads;
         this.registry = registry;
         this.rules = rules;
@@ -83,9 +87,10 @@ class Replayer {
             LongConsumer progress)
             throws InterruptedException {
         Question question = new Question(candidate, from, until);
-        // The decisions first: whatever was decided until then has its payment in the other topic.
-        List<Range> made = ranges(decisions);
-        List<Range> sent = ranges(transactions);
+        // The engine commits how far it is together with its decisions, so up to there every payment has one. Asked
+        // first, because it goes on meanwhile. Decisions that come after are for payments that are not looked at.
+        List<Range> sent = ranges(transactions, true);
+        List<Range> made = ranges(decisions, false);
         boolean complete = made.stream().allMatch(range -> range.begin() == 0)
                 && sent.stream().allMatch(range -> range.begin() == 0);
         Map<Long, Ruleset> known = new ConcurrentHashMap<>();
@@ -101,7 +106,7 @@ class Replayer {
                         question,
                         revision -> known.computeIfAbsent(revision, this::ruleset),
                         fraud::contains,
-                        new PaymentReader(registry));
+                        new PaymentReader(registry, sent.size()));
                 partitions.add(partition);
                 running.add(workers.submit(() -> {
                     Deserializer<Decision> deserializer = Schemas.deserializer(registry);
@@ -135,16 +140,25 @@ class Replayer {
                 .orElseThrow(() -> new IllegalStateException("Nobody knows revision %d".formatted(revision)));
     }
 
-    private List<Range> ranges(String topic) {
+    private List<Range> ranges(String topic, boolean done) {
         try (KafkaConsumer<byte[], byte[]> consumer = consumer()) {
             List<TopicPartition> partitions = consumer.partitionsFor(topic).stream()
                     .map(info -> new TopicPartition(topic, info.partition()))
                     .sorted(Comparator.comparingInt(TopicPartition::partition))
                     .toList();
             Map<TopicPartition, Long> begins = consumer.beginningOffsets(partitions);
-            Map<TopicPartition, Long> ends = consumer.endOffsets(partitions);
+            Map<TopicPartition, Long> ends = new HashMap<>();
+            if (done) {
+                consumer.committed(Set.copyOf(partitions)).forEach((partition, committed) -> {
+                    if (committed != null) {
+                        ends.put(partition, committed.offset());
+                    }
+                });
+            } else {
+                ends.putAll(consumer.endOffsets(partitions));
+            }
             return partitions.stream()
-                    .map(partition -> new Range(partition, begins.get(partition), ends.get(partition)))
+                    .map(partition -> new Range(partition, begins.get(partition), ends.getOrDefault(partition, 0L)))
                     .toList();
         }
     }
@@ -154,6 +168,9 @@ class Replayer {
                 Map.of(
                         ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
                         kafka,
+                        // Only to ask how far the engine is. It never joins the group and commits nothing.
+                        ConsumerConfig.GROUP_ID_CONFIG,
+                        group,
                         ConsumerConfig.ISOLATION_LEVEL_CONFIG,
                         "read_committed",
                         ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG,
@@ -188,7 +205,10 @@ class Replayer {
                 if (Instant.now().isAfter(patience)) {
                     throw new IllegalStateException("Kafka sent nothing for " + PATIENCE);
                 }
-                batch = consumer.poll(Duration.ofMillis(500)).iterator();
+                // A poll can bring more than was there when the replay began.
+                batch = consumer.poll(Duration.ofMillis(500)).records(range.partition()).stream()
+                        .filter(message -> message.offset() < range.end())
+                        .iterator();
             }
             return true;
         }

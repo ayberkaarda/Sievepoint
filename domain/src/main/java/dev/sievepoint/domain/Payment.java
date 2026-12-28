@@ -25,6 +25,9 @@ public record Payment(
     /** How far the clock of whoever sends a payment may be ahead of ours. */
     public static final Duration CLOCK_SKEW = Duration.ofMinutes(1);
 
+    /** Whoever sends less has lost the time. It also leaves room for windows before the first payment. */
+    private static final Instant EARLIEST = Instant.parse("2000-01-01T00:00:00Z");
+
     private static final int LONGEST_ID = 64;
     private static final long HIGHEST_AMOUNT = 100_000_000_00L;
 
@@ -40,8 +43,8 @@ public record Payment(
         if (!CURRENCY.equals(currency)) {
             throw new InvalidPayment("currency must be " + CURRENCY);
         }
-        if (at == null || at.isBefore(Instant.EPOCH)) {
-            throw new InvalidPayment("the time must be after 1970");
+        if (at == null || at.isBefore(EARLIEST)) {
+            throw new InvalidPayment("the time must be after 2000");
         }
         if (place == null) {
             throw new InvalidPayment("the place is missing");

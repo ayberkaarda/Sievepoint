@@ -54,6 +54,10 @@ public class Api {
         return new Client("");
     }
 
+    public Client holding(String secret) {
+        return new Client(secret);
+    }
+
     /** Somebody with a new key. */
     public Client with(String role) {
         return new Client(admin().post("/v1/keys", Map.of("name", "a " + role, "role", role))

@@ -8,6 +8,7 @@ import dev.sievepoint.server.rules.RuleBook;
 import dev.sievepoint.server.web.ApiException;
 import jakarta.validation.Valid;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -58,7 +59,9 @@ class ReplayController {
         if ((request.ruleId() == null) != (request.version() == null)) {
             throw invalid("A rule needs a version, and a version needs a rule.");
         }
-        if (request.from() != null && request.until() != null && !request.from().isBefore(request.until())) {
+        Instant from = micros(request.from());
+        Instant until = micros(request.until());
+        if (from != null && until != null && !from.isBefore(until)) {
             throw invalid("The beginning must be before the end.");
         }
         if (request.ruleId() != null && request.version() != null) {
@@ -68,12 +71,17 @@ class ReplayController {
                 throw invalid("A rule about shared devices is never part of a decision.");
             }
         }
-        if (store.waiting() >= MOST_WAITING) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT, "too_many_replays", "There are enough replays in the queue. Wait for one.");
-        }
-        long id = store.add(request.ruleId(), request.version(), request.from(), request.until(), caller.name());
+        long id = store.add(request.ruleId(), request.version(), from, until, caller.name(), MOST_WAITING)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.CONFLICT,
+                        "too_many_replays",
+                        "There are enough replays in the queue. Wait for one."));
         return one(id);
+    }
+
+    /** As exact as the database is, or two times that differ here could be the same there. */
+    private static @Nullable Instant micros(@Nullable Instant at) {
+        return at == null ? null : at.truncatedTo(ChronoUnit.MICROS);
     }
 
     @GetMapping("/{id}")

@@ -12,6 +12,7 @@ import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.Decision;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
+import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import java.time.Instant;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.JsonNode;
 
@@ -36,6 +38,9 @@ class DecisionTest {
 
     @Autowired
     SchemaRegistryClient registry;
+
+    @Autowired
+    JdbcClient database;
 
     private final String customer = "CUS-" + UUID.randomUUID();
     private final Decider decider = new Decider(new HeapMemory());
@@ -106,5 +111,26 @@ class DecisionTest {
         assertThat(ids).hasSize(120).doesNotHaveDuplicates().startsWith(customer + "-119", customer + "-118");
         assertThat(api.admin().get("/v1/decisions?customer=x&after=nonsense").problem(400))
                 .isEqualTo("invalid_cursor");
+    }
+
+    @Test
+    void anotherPaymentWithTheSameIdIsKeptAsWell() {
+        Decision first = decide(200, new Place("Berlin", "DE", 52.52, 13.405));
+        Transaction payment = first.getTransaction();
+        Decision other = Decision.newBuilder(first)
+                .setTransaction(Transaction.newBuilder(payment)
+                        .setCustomerId("CUS-OTHER")
+                        .build())
+                .build();
+        send(first);
+        send(other);
+        send(first);
+        await().until(() -> database.sql("select customer_id from reused_id where transaction_id = :id")
+                .param("id", payment.getId())
+                .query(String.class)
+                .list()
+                .equals(List.of("CUS-OTHER")));
+        assertThat(api.admin().get("/v1/decisions/" + payment.getId()).text("customerId"))
+                .isEqualTo(customer);
     }
 }

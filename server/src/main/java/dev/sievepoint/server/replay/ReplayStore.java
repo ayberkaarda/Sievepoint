@@ -13,6 +13,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
@@ -52,7 +53,20 @@ class ReplayStore {
         this.json = json;
     }
 
-    long add(
+    /** Returns nothing if there are enough. Several requests at once wait for each other. */
+    @Transactional
+    Optional<Long> add(
+            @Nullable String rule,
+            @Nullable Integer version,
+            @Nullable Instant from,
+            @Nullable Instant until,
+            String by,
+            int most) {
+        jdbc.sql("select pg_advisory_xact_lock(5003)").query((_, _) -> 0).single();
+        return waiting() < most ? Optional.of(add(rule, version, from, until, by)) : Optional.empty();
+    }
+
+    private long add(
             @Nullable String rule,
             @Nullable Integer version,
             @Nullable Instant from,
@@ -71,7 +85,7 @@ class ReplayStore {
                 .single();
     }
 
-    long waiting() {
+    private long waiting() {
         return jdbc.sql("select count(*) from replay where state in ('QUEUED', 'RUNNING')")
                 .query(Long.class)
                 .single();

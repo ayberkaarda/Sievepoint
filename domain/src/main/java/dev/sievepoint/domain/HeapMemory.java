@@ -1,6 +1,9 @@
 package dev.sievepoint.domain;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -17,11 +20,13 @@ public final class HeapMemory implements Memory {
 
     private record Key(Instant at, String id) implements Comparable<Key> {
 
-        /** Behind every ID that a payment can have. */
-        private static final String LAST = "\uffff";
-
         private static final Comparator<Key> ORDER =
-                Comparator.comparing(Key::at).thenComparing(Key::id);
+                Comparator.comparing(Key::at).thenComparing(key -> key.id().getBytes(UTF_8), Arrays::compareUnsigned);
+
+        /** The first possible key after a time. Times have milliseconds, because that is what a payment comes with. */
+        private static Key after(Instant at) {
+            return new Key(at.plusMillis(1), "");
+        }
 
         @Override
         public int compareTo(Key other) {
@@ -46,14 +51,13 @@ public final class HeapMemory implements Memory {
 
     @Override
     public List<PastPayment> between(String customer, Instant after, Instant until) {
-        return List.copyOf(history(customer)
-                .subMap(new Key(after, Key.LAST), new Key(until, Key.LAST))
-                .values());
+        return List.copyOf(
+                history(customer).subMap(Key.after(after), Key.after(until)).values());
     }
 
     @Override
     public Optional<PastPayment> lastUntil(String customer, Instant until) {
-        return history(customer).headMap(new Key(until, Key.LAST), true).descendingMap().values().stream()
+        return history(customer).headMap(Key.after(until), false).descendingMap().values().stream()
                 .filter(PastPayment::counts)
                 .findFirst();
     }
@@ -65,7 +69,10 @@ public final class HeapMemory implements Memory {
 
     @Override
     public void forget(String customer, Instant before) {
-        history(customer).headMap(new Key(before, "")).clear();
+        history(customer)
+                .headMap(new Key(before, ""))
+                .values()
+                .removeIf(payment -> payment.known().isBefore(before));
     }
 
     private NavigableMap<Key, PastPayment> history(String customer) {

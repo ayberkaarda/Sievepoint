@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -53,6 +55,8 @@ class DecisionStore {
     /** Where a page ends. */
     record Position(Instant at, String transactionId) {}
 
+    private static final Logger log = LoggerFactory.getLogger(DecisionStore.class);
+
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -78,10 +82,36 @@ class DecisionStore {
                                 decisions.stream().map(DecisionStore::row).toList()))
                 .query(String.class)
                 .list());
+        if (added.size() < decisions.size()) {
+            keepOthers(decisions);
+        }
         return decisions.stream()
                 // If the batch itself has a payment twice, only the first one was stored.
                 .filter(decision -> added.remove(decision.getTransaction().getId()))
                 .toList();
+    }
+
+    /**
+     * Two different payments with one ID are a mistake of the sender. Each engine only sees its own customers and
+     * decides about both. Here is only place for one, so the other is kept next to it.
+     */
+    private void keepOthers(List<Decision> decisions) {
+        int others = jdbc.sql("""
+                        insert into reused_id (transaction_id, customer_id, occurred_at, decision)
+                        select r.transaction_id, r.customer_id, r.occurred_at, to_jsonb(r)
+                          from jsonb_populate_recordset(null::decision, :rows::jsonb) r
+                          join decision d using (transaction_id)
+                         where (d.customer_id, d.occurred_at) is distinct from (r.customer_id, r.occurred_at)
+                        on conflict do nothing
+                        """)
+                .param(
+                        "rows",
+                        json.writeValueAsString(
+                                decisions.stream().map(DecisionStore::row).toList()))
+                .update();
+        if (others > 0) {
+            log.warn("{} payments have the ID of another one, see the table reused_id", others);
+        }
     }
 
     /** The names are the columns. */

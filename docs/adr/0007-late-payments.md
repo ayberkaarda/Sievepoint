@@ -22,5 +22,7 @@ Payments overtake each other on their way. An engine has to say how long it wait
 
 ## Consequences
 
-- What is repeated after more than a day is not recognised by the engine. It gets a second decision, `TOO_LATE`. Consumers use the ID of the payment as their key.
+- A payment is recognised for a day after it came, however old it was. The day is measured by what the customer pays. What is repeated later gets a second decision, `TOO_LATE`. Consumers use the ID of the payment as their key.
+- A payment with the same customer, ID and time but another amount, place, card, device or merchant is a conflict and goes to the dead letters.
+- A profile keeps the 50 devices that were used last. If somebody uses more of them within five minutes, the order of late payments can matter.
 - A repeated payment has to have the same time as before. With another time it is another payment.

@@ -20,10 +20,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The rules that are live now. Every instance has the whole topic, and it is read before the first payment is decided.
+ * All revisions are kept. The newest one that this version of the program understands is the one that counts, so every
+ * instance comes to the same answer, whenever it started and in whatever order revisions arrived.
  */
 final class LiveRuleset {
 
     private static final String STORE = "rulesets";
+    private static final String NEWEST = "newest";
     private static final Logger log = LoggerFactory.getLogger(LiveRuleset.class);
 
     private final KeyValueStore<String, byte[]> store;
@@ -44,41 +47,37 @@ final class LiveRuleset {
 
     /** Called once for each payment, so a payment never sees two sets. */
     Ruleset get() {
-        byte[] newest = store.get(Topics.LIVE);
-        if (!Arrays.equals(newest, bytes)) {
-            read(newest);
-        }
-        if (ruleset == null) {
+        byte[] newest = store.get(NEWEST);
+        if (newest == null) {
             throw new IllegalStateException("There are no rules yet. The server publishes them when it starts");
         }
-        return ruleset;
+        return ruleset(newest);
     }
 
-    /** Rules that this version cannot read are for a newer one. It is better to go on with the old ones than to stop. */
-    private void read(byte[] newest) {
-        try {
-            Ruleset next = Wire.fromWire(deserializer.deserialize(Topics.RULESETS, newest));
-            if (ruleset != null && next.revision() < ruleset.revision()) {
-                // The newest one is on its way again, see Publisher in the server.
-                log.warn("Revision {} came after {} and is ignored", next.revision(), ruleset.revision());
-                bytes = newest;
-                return;
-            }
-            log.info("Revision {} of the rules is live", next.revision());
-            ruleset = next;
-        } catch (RuntimeException e) {
-            if (ruleset == null) {
-                throw e;
-            }
-            log.error("Cannot read the new rules, going on with revision {}", ruleset.revision(), e);
+    /** A certain revision. If another instance knows it already and this one does not, the newest one has to do. */
+    Ruleset revision(long revision) {
+        byte[] wanted = store.get(Long.toString(revision));
+        return wanted == null ? get() : ruleset(wanted);
+    }
+
+    private Ruleset ruleset(byte[] wanted) {
+        if (!Arrays.equals(wanted, bytes)) {
+            ruleset = Wire.fromWire(deserializer.deserialize(Topics.RULESETS, wanted));
+            bytes = wanted;
         }
-        bytes = newest;
+        return ruleset;
     }
 
     /** Fills the store. */
     static final class Keep implements Processor<String, byte[], Void, Void> {
 
+        private final Deserializer<LiveRules> deserializer;
         private KeyValueStore<String, byte[]> store;
+        private long newest;
+
+        Keep(SchemaRegistryClient registry) {
+            deserializer = Schemas.deserializer(registry);
+        }
 
         @Override
         public void init(ProcessorContext<Void, Void> context) {
@@ -88,6 +87,20 @@ final class LiveRuleset {
         @Override
         public void process(Record<String, byte[]> message) {
             store.put(message.key(), message.value());
+            Ruleset next;
+            try {
+                next = Wire.fromWire(deserializer.deserialize(Topics.RULESETS, message.value()));
+            } catch (RuntimeException e) {
+                // They are for a newer version of this program, or the registry is away. Going on with the rules before
+                // is better than stopping, and the server says the newest ones again every minute.
+                log.error("Cannot read revision {} of the rules", message.key(), e);
+                return;
+            }
+            if (next.revision() > newest) {
+                newest = next.revision();
+                store.put(NEWEST, message.value());
+                log.info("Revision {} of the rules is live", newest);
+            }
         }
     }
 }

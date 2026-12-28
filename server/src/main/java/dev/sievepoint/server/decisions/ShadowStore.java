@@ -124,11 +124,11 @@ class ShadowStore {
     /** All payments of some revisions. */
     Count total(List<Long> revisions) {
         return jdbc.sql("""
-                        select (select count(*) from decision where revision in (:revisions)) as payments,
+                        select (select count(*) from decision where revision = any(:revisions)) as payments,
                                (select count(*) from label join decision using (transaction_id)
-                                 where revision in (:revisions)) as fraud
+                                 where revision = any(:revisions)) as fraud
                         """)
-                .param("revisions", revisions)
+                .param("revisions", revisions.toArray(Long[]::new))
                 .query((rs, _) -> new Count(rs.getLong("payments"), rs.getLong("fraud")))
                 .single();
     }
@@ -142,11 +142,11 @@ class ShadowStore {
                                count(*) filter (where not live_matched) as candidate,
                                count(pattern) filter (where not live_matched) as candidate_fraud
                           from shadow_match left join label using (transaction_id)
-                         where rule_id = :rule and version = :candidate and revision in (:revisions)
+                         where rule_id = :rule and version = :candidate and revision = any(:revisions)
                         """)
                 .param("rule", rule)
                 .param("candidate", pair.candidate())
-                .param("revisions", revisions)
+                .param("revisions", revisions.toArray(Long[]::new))
                 .query((rs, _) -> new Matches(
                         new Count(rs.getLong("both"), rs.getLong("both_fraud")),
                         new Count(rs.getLong("live"), rs.getLong("live_fraud")),
@@ -161,13 +161,13 @@ class ShadowStore {
                                count(*) filter (where not live_matched) as only_candidate,
                                count(*) filter (where live_matched and matched) as both
                           from shadow_match
-                         where rule_id = :rule and version = :candidate and revision in (:revisions)
+                         where rule_id = :rule and version = :candidate and revision = any(:revisions)
                            and live_outcome <> outcome
                          group by live_outcome, outcome order by count(*) desc, live_outcome, outcome
                         """)
                 .param("rule", rule)
                 .param("candidate", pair.candidate())
-                .param("revisions", revisions)
+                .param("revisions", revisions.toArray(Long[]::new))
                 .query((rs, _) -> new Transition(
                         rs.getString("live_outcome"),
                         rs.getString("outcome"),
@@ -185,13 +185,13 @@ class ShadowStore {
                                    row_number() over (partition by matched
                                                       order by live_outcome = m.outcome, occurred_at desc) as place
                               from shadow_match m join decision using (transaction_id)
-                             where rule_id = :rule and version = :candidate and m.revision in (:revisions)
+                             where rule_id = :rule and version = :candidate and m.revision = any(:revisions)
                                and live_matched <> matched
                         ) numbered where place <= :each order by matched, occurred_at desc
                         """)
                 .param("rule", rule)
                 .param("candidate", pair.candidate())
-                .param("revisions", revisions)
+                .param("revisions", revisions.toArray(Long[]::new))
                 .param("each", each)
                 .query(String.class)
                 .list();
