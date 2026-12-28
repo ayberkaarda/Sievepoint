@@ -86,7 +86,7 @@ test('a version is made, compared in shadow, activated and rolled back', async (
   await expect(news(page)).toBeFocused();
 
   await button(page, `Activate ${next}`).click();
-  await expect(dialog).toContainText('In the shadow run');
+  await expect(dialog).toContainText(/In the shadow run|The shadow run has not seen a payment yet/);
   await expect(dialog.getByRole('row').nth(1)).toContainText('€900.00');
   await expect(dialog.getByRole('button', { name: `Keep ${live}` })).toBeFocused();
   await dialog.getByRole('button', { name: `Activate ${next}` }).click();

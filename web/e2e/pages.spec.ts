@@ -110,8 +110,9 @@ test('a comparison says what would change and who was right', async ({ page, isM
   const examples = page.getByRole('region', { name: 'Examples' });
   await examples.getByRole('link').first().click();
   await expect(page).toHaveURL(/\/payments\/TXN-/);
-  await expect(page.getByText(/Spending v2 ran in shadow/)).toBeVisible();
-  await page.getByRole('link', { name: 'Compare v1 and v2' }).click();
+  const shadow = page.getByText(/Spending v2 ran in shadow/);
+  await expect(shadow).toBeVisible();
+  await shadow.getByRole('link', { name: 'Compare v1 and v2' }).click();
   await expect(page).toHaveURL('/rules/spending?compare=2&beside=1');
   await expect(page.getByText('outcomes changed, out of')).toBeVisible();
 });
