@@ -25,7 +25,7 @@ class DeviceWatchTest {
 
     private List<RuleResult> see(String customer, Duration afterNoon) {
         Instant at = NOON.plus(afterNoon);
-        return watch.see(new Sighting("DEV-1", at, customer + at, customer), RULES);
+        return watch.see(new Sighting("DEV-1", at, customer + at, customer), RULES.rules());
     }
 
     @Test

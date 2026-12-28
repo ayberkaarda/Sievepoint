@@ -2,7 +2,7 @@
   "type": "record",
   "name": "LiveRules",
   "namespace": "dev.sievepoint.schemas",
-  "doc": "All rules that are live, always as a whole. There is one record with the key 'live'.",
+  "doc": "All rules that are live, always as a whole. The key is the revision.",
   "fields": [
     { "name": "revision", "type": "long" },
     { "name": "reviewFrom", "type": "int", "doc": "The lowest score that a person has to look at" },

@@ -8,6 +8,12 @@
     { "name": "occurredAt", "type": { "type": "long", "logicalType": "timestamp-millis" } },
     { "name": "transactionId", "type": "string" },
     { "name": "customerId", "type": "string" },
-    { "name": "revision", "type": "long", "default": 0, "doc": "The rules that decided. The same ones look at the device." }
+    { "name": "revision", "type": "long", "default": 0, "doc": "The rules that decided" },
+    {
+      "name": "rules",
+      "type": { "type": "array", "items": "LiveRule" },
+      "default": [],
+      "doc": "What the decision has promised to ask. An engine that reads this may not know the revision yet, or not any more."
+    }
   ]
 }

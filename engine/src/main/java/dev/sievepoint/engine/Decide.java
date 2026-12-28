@@ -2,8 +2,10 @@ package dev.sievepoint.engine;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import dev.sievepoint.domain.Condition;
 import dev.sievepoint.domain.Decider;
 import dev.sievepoint.domain.Payment;
+import dev.sievepoint.domain.Ruleset;
 import dev.sievepoint.domain.Verdict;
 import dev.sievepoint.schemas.DeviceSighting;
 import dev.sievepoint.schemas.Wire;
@@ -44,7 +46,8 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
 
     private void decide(Record<String, Intake.Arrived> message) {
         Payment payment = message.value().payment();
-        switch (decider.decide(payment, ruleset.get())) {
+        Ruleset live = ruleset.get();
+        switch (decider.decide(payment, live)) {
             case Verdict.Decided decided -> {
                 Instant received = Instant.ofEpochMilli(message.timestamp());
                 Instant now = clock.instant();
@@ -59,7 +62,10 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
                                         payment.at(),
                                         payment.id(),
                                         payment.customer(),
-                                        decided.decision().revision())),
+                                        live.revision(),
+                                        Wire.toWire(live.rules().stream()
+                                                .filter(rule -> rule.condition() instanceof Condition.SharedDevice)
+                                                .toList()))),
                         EngineTopology.SIGHTINGS);
                 telemetry.decided(decided.decision(), received, now);
             }

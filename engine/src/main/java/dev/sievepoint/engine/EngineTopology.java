@@ -47,7 +47,7 @@ final class EngineTopology {
                         new StringDeserializer(),
                         Schemas.<DeviceSighting>deserializer(registry),
                         Topics.SIGHTINGS)
-                .addProcessor("watch-devices", () -> new WatchDevices(registry, telemetry), "sightings-by-device")
+                .addProcessor("watch-devices", () -> new WatchDevices(telemetry), "sightings-by-device")
                 .addStateStore(WatchDevices.store(), "watch-devices")
                 .addSink(
                         "alerts", Topics.ALERTS, new StringSerializer(), Schemas.serializer(registry), "watch-devices");
@@ -61,6 +61,6 @@ final class EngineTopology {
                 new ByteArrayDeserializer(),
                 Topics.RULESETS,
                 "keep-rulesets",
-                () -> new LiveRuleset.Keep(registry));
+                () -> new LiveRuleset.Keep(registry, telemetry));
     }
 }
