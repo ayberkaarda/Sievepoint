@@ -1,0 +1,70 @@
+package dev.sievepoint.schemas;
+
+import dev.sievepoint.domain.Payment;
+import dev.sievepoint.domain.Place;
+import java.time.Instant;
+
+/** Between the classes that Avro makes and the ones that the rules use. */
+public final class Wire {
+
+    private Wire() {}
+
+    public static Transaction toWire(Payment payment) {
+        return new Transaction(
+                payment.id(),
+                payment.customer(),
+                payment.card(),
+                payment.amountCents(),
+                payment.currency(),
+                payment.at(),
+                payment.place().city(),
+                payment.place().country(),
+                payment.place().latitude(),
+                payment.place().longitude(),
+                payment.device(),
+                payment.merchant());
+    }
+
+    /**
+     * The payment that a record describes.
+     *
+     * @throws dev.sievepoint.domain.InvalidPayment if the values cannot be true
+     */
+    public static Payment fromWire(Transaction transaction) {
+        return new Payment(
+                transaction.getId(),
+                transaction.getCustomerId(),
+                transaction.getCardId(),
+                transaction.getAmountCents(),
+                transaction.getCurrency(),
+                transaction.getOccurredAt(),
+                new Place(
+                        transaction.getCity(),
+                        transaction.getCountry(),
+                        transaction.getLatitude(),
+                        transaction.getLongitude()),
+                transaction.getDeviceId(),
+                transaction.getMerchantId());
+    }
+
+    public static Decision toWire(dev.sievepoint.domain.Decision decision, Instant received, Instant decided) {
+        return Decision.newBuilder()
+                .setTransaction(toWire(decision.payment()))
+                .setReceivedAt(received)
+                .setDecidedAt(decided)
+                .setOutcome(Outcome.valueOf(decision.outcome().name()))
+                .setScore(decision.score())
+                .setRevision(decision.revision())
+                .setResults(decision.results().stream().map(Wire::toWire).toList())
+                .build();
+    }
+
+    private static RuleResult toWire(dev.sievepoint.domain.RuleResult result) {
+        return new RuleResult(
+                result.ruleId(),
+                result.version(),
+                result.points(),
+                RuleStatus.valueOf(result.status().name()),
+                result.facts());
+    }
+}

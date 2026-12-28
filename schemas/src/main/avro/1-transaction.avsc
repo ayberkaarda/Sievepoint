@@ -1,0 +1,24 @@
+{
+  "type": "record",
+  "name": "Transaction",
+  "namespace": "dev.sievepoint.schemas",
+  "doc": "A payment that somebody wants to make. The key of the record is the customer.",
+  "fields": [
+    { "name": "id", "type": "string" },
+    { "name": "customerId", "type": "string" },
+    { "name": "cardId", "type": "string" },
+    { "name": "amountCents", "type": "long" },
+    { "name": "currency", "type": "string", "doc": "ISO 4217" },
+    {
+      "name": "occurredAt",
+      "type": { "type": "long", "logicalType": "timestamp-millis" },
+      "doc": "Event time: when the customer paid, not when the record was written"
+    },
+    { "name": "city", "type": "string" },
+    { "name": "country", "type": "string", "doc": "ISO 3166-1 alpha-2" },
+    { "name": "latitude", "type": "double" },
+    { "name": "longitude", "type": "double" },
+    { "name": "deviceId", "type": "string" },
+    { "name": "merchantId", "type": "string" }
+  ]
+}
