@@ -188,7 +188,7 @@ services:
       server:
         condition: service_healthy
 
-  # Marks a few cases when the past has been decided, then exits. Does nothing if there is a mark already.
+  # Marks a few cases when the past has been decided, then exits. Does nothing if there are enough marks already.
   marks:
     image: curlimages/curl:8.24.0
     entrypoint: ["sh", "/seed.sh"]
@@ -199,7 +199,8 @@ services:
       generator:
         condition: service_started
 
-  # Invented customers: a month of the past at once, then in real time.
+  # Invented customers: a month of the past at once, then in real time. If it is started again it only sends what
+  # happened in the meantime.
   generator:
     image: sievepoint-generator
     build:
