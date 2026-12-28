@@ -14,7 +14,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "Until the decision is in the database, p99",
+      "title": "Until it is in the database, p99",
       "description": "From the arrival of a payment in Kafka until the server has copied its decision to the database. If the server falls behind, this grows, although others can read the committed decision in Kafka long before.",
       "type": "stat",
       "datasource": {
