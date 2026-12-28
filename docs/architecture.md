@@ -15,6 +15,7 @@ The [phases](#phases) in which it was built are at the end.
 
 ```mermaid
 flowchart LR
+    web[web: the console] -- API --> server
     generator[generator: invented customers] -- transactions --> kafka[(Kafka)]
     kafka -- transactions --> engine
     subgraph sievepoint [Sievepoint]
@@ -41,6 +42,7 @@ flowchart LR
 | `schemas` | What is in the topics, as Avro schemas, and the way between them and the domain |
 | `engine` | Decides. A process of its own, because it grows with the partitions of the topic and must not stop when somebody uses the API ([ADR-0002](adr/0002-the-engine-is-a-process-of-its-own.md)) |
 | `server` | The API: rules, decisions, cases and replays. The only one that uses PostgreSQL. A second process of the same program works on replays |
+| `web` | The console for analysts and whoever is responsible for the rules. An Angular application that uses nothing but the API. The API key stays in the tab ([ADR-0015](adr/0015-an-api-key-in-the-browser.md)) |
 | `generator` | Plays customers and fraudsters from a seed, and checks from the outside that no decision is missing. Never needed in production |
 
 ## Topics
