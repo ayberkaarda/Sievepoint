@@ -1,0 +1,206 @@
+package dev.sievepoint.domain;
+
+import static dev.sievepoint.domain.Payments.BERLIN;
+import static dev.sievepoint.domain.Payments.LISBON;
+import static dev.sievepoint.domain.Payments.NOON;
+import static dev.sievepoint.domain.Payments.at;
+import static dev.sievepoint.domain.Payments.in;
+import static dev.sievepoint.domain.Payments.over;
+import static dev.sievepoint.domain.Payments.with;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.sievepoint.domain.Condition.Velocity.Measure;
+import dev.sievepoint.domain.RuleResult.Status;
+import java.time.Duration;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+class HistoryTest {
+
+    private static final Condition FIVE_IN_TEN_MINUTES =
+            new Condition.Velocity(Measure.COUNT, 5, Duration.ofMinutes(10));
+    private static final Condition FAST = new Condition.Travel(900, 100);
+    private static final Condition UNUSUAL = new Condition.Spending(500, 3);
+
+    private final HeapMemory memory = new HeapMemory();
+
+    private Verdict send(Condition condition, Payment payment) {
+        Rule rule = new Rule("rule", 1, 10, condition);
+        return new Decider(memory).decide(payment, new Ruleset(1, Limits.DEFAULT, List.of(rule)));
+    }
+
+    private RuleResult ask(Condition condition, Payment payment) {
+        return decide(condition, payment).results().getFirst();
+    }
+
+    private Decision decide(Condition condition, Payment payment) {
+        return ((Verdict.Decided) send(condition, payment)).decision();
+    }
+
+    @Test
+    void theFifthPaymentInTenMinutesMatches() {
+        List<Status> answers = IntStream.range(0, 6)
+                .mapToObj(minute ->
+                        ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(minute))).status())
+                .toList();
+
+        assertThat(answers)
+                .containsExactly(
+                        Status.NOT_MATCHED,
+                        Status.NOT_MATCHED,
+                        Status.NOT_MATCHED,
+                        Status.NOT_MATCHED,
+                        Status.MATCHED,
+                        Status.MATCHED);
+    }
+
+    @Test
+    void aPaymentLeavesTheWindowAfterExactlyItsLength() {
+        ask(FIVE_IN_TEN_MINUTES, at(Duration.ZERO));
+
+        assertThat(ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(10).minusMillis(1)))
+                        .facts())
+                .containsEntry("payments", "2");
+        assertThat(ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(10))).facts()).containsEntry("payments", "2");
+    }
+
+    @Test
+    void theSumOfAWindowCountsAsWell() {
+        Condition sum = new Condition.Velocity(Measure.SUM_CENTS, 25_00, Duration.ofHours(24));
+
+        assertThat(ask(sum, at(Duration.ZERO)).matched()).isFalse();
+        assertThat(ask(sum, at(Duration.ofHours(1))).matched()).isFalse();
+        RuleResult third = ask(sum, at(Duration.ofHours(2)));
+        assertThat(third.matched()).isTrue();
+        assertThat(third.facts()).containsEntry("sumCents", "3000").containsEntry("payments", "3");
+    }
+
+    @Test
+    void nobodyIsInLisbonAnHourAfterBerlin() {
+        assertThat(ask(FAST, at(Duration.ZERO)).facts()).containsEntry("whyNot", "NO_EARLIER_PAYMENT");
+
+        RuleResult result = ask(FAST, in(LISBON, at(Duration.ofMinutes(88))));
+
+        assertThat(result.matched()).isTrue();
+        assertThat(result.facts()).containsEntry("fromCity", "Berlin").containsEntry("seconds", "5280");
+        assertThat(Long.parseLong(result.facts().get("kmh"))).isBetween(1570L, 1585L);
+    }
+
+    @Test
+    void aFlightIsNotSuspicious() {
+        ask(FAST, at(Duration.ZERO));
+        assertThat(ask(FAST, in(LISBON, at(Duration.ofHours(4)))).status()).isEqualTo(Status.NOT_MATCHED);
+    }
+
+    @Test
+    void shortWaysDoNotCountHoweverFast() {
+        Place potsdam = new Place("Potsdam", "DE", 52.3906, 13.0645);
+        ask(FAST, at(Duration.ZERO));
+        RuleResult result = ask(FAST, in(potsdam, at(Duration.ofSeconds(1))));
+
+        assertThat(Long.parseLong(result.facts().get("kmh"))).isGreaterThan(900);
+        assertThat(result.matched()).isFalse();
+    }
+
+    @Test
+    void theLastPlaceIsKnownHoweverLongAgoItWas() {
+        ask(FAST, at(Duration.ZERO));
+        assertThat(ask(FAST, in(LISBON, at(Duration.ofDays(400)))).facts()).containsEntry("fromCity", "Berlin");
+    }
+
+    @Test
+    void aLatePaymentIsComparedWithTheOneBeforeItAndNotWithTheNewest() {
+        ask(FAST, at(Duration.ZERO));
+        ask(FAST, in(LISBON, at(Duration.ofHours(30))));
+
+        Decision late = decide(FAST, in(LISBON, at(Duration.ofHours(30).minusMinutes(4))));
+
+        assertThat(late.lateness()).isEqualTo(Lateness.LATE);
+        assertThat(late.results().getFirst().facts()).containsEntry("fromCity", "Berlin");
+    }
+
+    @Test
+    void anUnknownDeviceMatchesOnce() {
+        Condition device = new Condition.NewDevice();
+        assertThat(ask(device, at(Duration.ZERO)).status()).isEqualTo(Status.NOT_APPLICABLE);
+        assertThat(ask(device, at(Duration.ofMinutes(1))).status()).isEqualTo(Status.NOT_MATCHED);
+        assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(2)))).status())
+                .isEqualTo(Status.MATCHED);
+        assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(3)))).facts())
+                .containsEntry("firstSeen", NOON.plusSeconds(120).toString());
+    }
+
+    @Test
+    void aLatePaymentDoesNotKnowTheDeviceOfAYoungerOne() {
+        Condition device = new Condition.NewDevice();
+        ask(device, at(Duration.ZERO));
+        ask(device, with("DEV-2", at(Duration.ofMinutes(3))));
+
+        assertThat(ask(device, with("DEV-2", at(Duration.ofMinutes(2)))).matched())
+                .isTrue();
+    }
+
+    @Test
+    void usualIsTheMeanOfTheThirtyDaysBefore() {
+        // Too old, then three that count, then one of the same day.
+        ask(UNUSUAL, over(999_00, at(Duration.ofDays(-31))));
+        ask(UNUSUAL, over(10_00, at(Duration.ofDays(-30))));
+        ask(UNUSUAL, over(20_00, at(Duration.ofDays(-2))));
+        assertThat(ask(UNUSUAL, over(500_00, at(Duration.ofDays(-2).plusHours(1))))
+                        .facts())
+                .containsEntry("whyNot", "TOO_FEW_PAYMENTS");
+        ask(UNUSUAL, over(1, at(Duration.ofHours(-1))));
+
+        RuleResult result = ask(UNUSUAL, over(884_00, at(Duration.ZERO)));
+
+        assertThat(result.facts()).containsEntry("payments", "3").containsEntry("usualCents", "17666");
+        assertThat(result.facts()).containsEntry("percent", "500");
+        assertThat(result.matched()).isTrue();
+    }
+
+    @Test
+    void aPaymentThatComesTwiceIsDecidedOnce() {
+        Payment payment = at(Duration.ZERO);
+        assertThat(send(FIVE_IN_TEN_MINUTES, payment)).isInstanceOf(Verdict.Decided.class);
+        assertThat(send(FIVE_IN_TEN_MINUTES, payment)).isInstanceOf(Verdict.Repeated.class);
+
+        assertThat(ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(1))).facts()).containsEntry("payments", "2");
+    }
+
+    @Test
+    void theSameIdWithAnotherAmountIsAConflict() {
+        send(FIVE_IN_TEN_MINUTES, at(Duration.ZERO));
+        assertThat(send(FIVE_IN_TEN_MINUTES, over(1, at(Duration.ZERO)))).isInstanceOf(Verdict.Conflicting.class);
+    }
+
+    @Test
+    void afterTheGracePeriodAPersonDecidesAndTheHistoryStays() {
+        ask(FIVE_IN_TEN_MINUTES, at(Duration.ZERO));
+        Payment old = in(BERLIN, at(Duration.ofMinutes(-5).minusMillis(1)));
+
+        Decision decision = decide(FIVE_IN_TEN_MINUTES, old);
+
+        assertThat(decision.lateness()).isEqualTo(Lateness.TOO_LATE);
+        assertThat(decision.outcome()).isEqualTo(Outcome.REVIEW);
+        assertThat(decision.score()).isZero();
+        assertThat(decision.results().getFirst().facts()).containsEntry("whyNot", "TOO_LATE");
+        assertThat(send(FIVE_IN_TEN_MINUTES, old)).isInstanceOf(Verdict.Repeated.class);
+        assertThat(ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(1))).facts()).containsEntry("payments", "2");
+    }
+
+    @Test
+    void atTheEndOfTheGracePeriodAPaymentStillCounts() {
+        ask(FIVE_IN_TEN_MINUTES, at(Duration.ZERO));
+        assertThat(decide(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(-5))).lateness())
+                .isEqualTo(Lateness.LATE);
+        assertThat(ask(FIVE_IN_TEN_MINUTES, at(Duration.ofMinutes(1))).facts()).containsEntry("payments", "3");
+    }
+
+    @Test
+    void tooLateStillAsksWhatNeedsNoHistory() {
+        Condition amount = new Condition.Amount(5_00);
+        ask(amount, at(Duration.ZERO));
+        assertThat(ask(amount, at(Duration.ofHours(-1))).matched()).isTrue();
+    }
+}

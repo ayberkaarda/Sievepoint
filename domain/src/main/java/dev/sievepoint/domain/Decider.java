@@ -1,35 +1,172 @@
 package dev.sievepoint.domain;
 
 import dev.sievepoint.domain.RuleResult.Status;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
-/** Asks every rule about a payment and adds up the points. */
+/**
+ * Decides about payments, one after the other for each customer. The engine and the replay both use this class, so they
+ * cannot differ.
+ */
 public final class Decider {
 
-    private Decider() {}
+    private static final String WHY_NOT = "whyNot";
 
-    public static Decision decide(Payment payment, Ruleset ruleset) {
-        List<RuleResult> results =
-                ruleset.rules().stream().map(rule -> ask(rule, payment)).toList();
+    private final Memory memory;
+
+    public Decider(Memory memory) {
+        this.memory = memory;
+    }
+
+    /** Decides about a payment and remembers it. */
+    public Verdict decide(Payment payment, Ruleset ruleset) {
+        String customer = payment.customer();
+        Optional<PastPayment> known = memory.find(customer, payment.id(), payment.at());
+        if (known.isPresent()) {
+            return known.get().isTheSameAs(payment) ? new Verdict.Repeated() : new Verdict.Conflicting();
+        }
+        Optional<Profile> profile = memory.profile(customer);
+        Lateness lateness =
+                profile.map(before -> Grace.of(payment.at(), before.newest())).orElse(Lateness.ON_TIME);
+
+        List<RuleResult> results = ruleset.rules().stream()
+                .map(rule -> ask(rule, payment, profile, lateness))
+                .toList();
         int score = Math.min(
                 Limits.HIGHEST_SCORE,
                 results.stream().mapToInt(RuleResult::added).sum());
-        return new Decision(payment, ruleset.limits().outcome(score), score, ruleset.revision(), results);
+        Outcome outcome = ruleset.limits().outcome(score);
+        if (lateness == Lateness.TOO_LATE && outcome == Outcome.APPROVE) {
+            outcome = Outcome.REVIEW;
+        }
+        remember(payment, profile, lateness);
+        return new Verdict.Decided(new Decision(payment, lateness, outcome, score, ruleset.revision(), results));
     }
 
-    private static RuleResult ask(Rule rule, Payment payment) {
+    private void remember(Payment payment, Optional<Profile> profile, Lateness lateness) {
+        String customer = payment.customer();
+        if (lateness == Lateness.TOO_LATE) {
+            // Older ones would never be forgotten again.
+            if (!payment.at().isBefore(profile.orElseThrow().newest().minus(Grace.KEPT))) {
+                memory.remember(customer, PastPayment.of(payment, false));
+            }
+            return;
+        }
+        Profile after = profile.map(before -> before.with(payment)).orElseGet(() -> Profile.of(payment));
+        memory.remember(customer, PastPayment.of(payment, true));
+        memory.save(customer, after);
+        forget(customer, after.newest());
+    }
+
+    /**
+     * Forgets what no rule can ask for. The last payment before the grace period stays, however old it is: a late one
+     * may still have to be compared with its place.
+     */
+    private void forget(String customer, Instant newest) {
+        Instant before = newest.minus(Grace.KEPT);
+        Instant needed = memory.lastUntil(customer, newest.minus(Grace.PERIOD))
+                .map(PastPayment::at)
+                .orElse(before);
+        memory.forget(customer, needed.isBefore(before) ? needed : before);
+    }
+
+    private RuleResult ask(Rule rule, Payment payment, Optional<Profile> profile, Lateness lateness) {
+        if (lateness == Lateness.TOO_LATE && rule.condition().needsHistory()) {
+            return notApplicable(rule, "TOO_LATE");
+        }
         return switch (rule.condition()) {
             case Condition.Amount amount ->
                 result(
                         rule,
                         payment.amountCents() > amount.overCents(),
-                        Map.of("amountCents", Long.toString(payment.amountCents())));
+                        Map.of("amountCents", text(payment.amountCents())));
+            case Condition.Velocity velocity -> velocity(rule, velocity, payment);
+            case Condition.Travel travel -> travel(rule, travel, payment);
+            case Condition.NewDevice _ -> device(rule, payment, profile);
+            case Condition.Spending spending -> spending(rule, spending, payment, profile);
         };
+    }
+
+    private RuleResult velocity(Rule rule, Condition.Velocity velocity, Payment payment) {
+        List<PastPayment> before =
+                memory.between(payment.customer(), payment.at().minus(velocity.window()), payment.at()).stream()
+                        .filter(PastPayment::counts)
+                        .toList();
+        long count = before.size() + 1L;
+        long sum = before.stream().mapToLong(PastPayment::amountCents).sum() + payment.amountCents();
+        long measured = velocity.measure() == Condition.Velocity.Measure.COUNT ? count : sum;
+        return result(rule, measured >= velocity.atLeast(), Map.of("payments", text(count), "sumCents", text(sum)));
+    }
+
+    private RuleResult travel(Rule rule, Condition.Travel travel, Payment payment) {
+        Optional<PastPayment> last = memory.lastUntil(payment.customer(), payment.at());
+        if (last.isEmpty()) {
+            return notApplicable(rule, "NO_EARLIER_PAYMENT");
+        }
+        PastPayment before = last.get();
+        long metres = before.place().metresTo(payment.place());
+        Duration took = Duration.between(before.at(), payment.at());
+        // Two payments in the same millisecond are not infinitely fast.
+        long kmh = metres * 3600 / Math.max(1, took.toMillis());
+        return result(
+                rule,
+                kmh > travel.overKmh() && metres >= travel.fromKm() * 1000L,
+                Map.of(
+                        "fromCity", before.place().city(),
+                        "fromCountry", before.place().country(),
+                        "fromPayment", before.id(),
+                        "metres", text(metres),
+                        "seconds", text(took.toSeconds()),
+                        "kmh", text(kmh)));
+    }
+
+    private static RuleResult device(Rule rule, Payment payment, Optional<Profile> profile) {
+        // The first payment of a customer has a new device by nature.
+        if (profile.isEmpty()) {
+            return notApplicable(rule, "NO_EARLIER_PAYMENT");
+        }
+        Profile.Device known = profile.get().devices().get(payment.device());
+        if (known == null || known.first().isAfter(payment.at())) {
+            return result(rule, true, Map.of("device", payment.device()));
+        }
+        return result(
+                rule,
+                false,
+                Map.of("device", payment.device(), "firstSeen", known.first().toString()));
+    }
+
+    private static RuleResult spending(
+            Rule rule, Condition.Spending spending, Payment payment, Optional<Profile> profile) {
+        Profile.Day usual =
+                profile.map(before -> before.usualBefore(payment.at())).orElse(new Profile.Day(0, 0));
+        if (usual.payments() < spending.minPayments()) {
+            return notApplicable(rule, "TOO_FEW_PAYMENTS");
+        }
+        long mean = Math.max(1, usual.cents() / usual.payments());
+        long percent = payment.amountCents() * 100 / mean;
+        return result(
+                rule,
+                percent >= spending.atLeastPercent(),
+                Map.of(
+                        "amountCents", text(payment.amountCents()),
+                        "usualCents", text(mean),
+                        "payments", text(usual.payments()),
+                        "percent", text(percent)));
     }
 
     private static RuleResult result(Rule rule, boolean matched, Map<String, String> facts) {
         return new RuleResult(
                 rule.id(), rule.version(), rule.points(), matched ? Status.MATCHED : Status.NOT_MATCHED, facts);
+    }
+
+    private static RuleResult notApplicable(Rule rule, String why) {
+        return new RuleResult(rule.id(), rule.version(), rule.points(), Status.NOT_APPLICABLE, Map.of(WHY_NOT, why));
+    }
+
+    private static String text(long value) {
+        return Long.toString(value);
     }
 }

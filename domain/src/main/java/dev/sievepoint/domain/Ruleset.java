@@ -1,5 +1,6 @@
 package dev.sievepoint.domain;
 
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -25,8 +26,20 @@ public record Ruleset(long revision, Limits limits, List<Rule> rules) {
         }
     }
 
-    /** What an empty installation begins with. */
+    /** What an empty installation begins with. No rule is enough to hold a payment alone, and most pairs are. */
     public static Ruleset initial() {
-        return new Ruleset(1, Limits.DEFAULT, List.of(new Rule("amount", 1, 15, new Condition.Amount(1_000_00))));
+        return new Ruleset(
+                1,
+                Limits.DEFAULT,
+                List.of(
+                        new Rule("impossible-travel", 1, 35, new Condition.Travel(900, 100)),
+                        new Rule(
+                                "velocity",
+                                1,
+                                30,
+                                new Condition.Velocity(Condition.Velocity.Measure.COUNT, 5, Duration.ofMinutes(10))),
+                        new Rule("amount", 1, 15, new Condition.Amount(1_000_00)),
+                        new Rule("spending", 1, 25, new Condition.Spending(500, 5)),
+                        new Rule("new-device", 1, 15, new Condition.NewDevice())));
     }
 }

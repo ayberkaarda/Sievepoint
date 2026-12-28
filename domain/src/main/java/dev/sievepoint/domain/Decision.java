@@ -9,7 +9,8 @@ import java.util.List;
  * @param revision the set of rules that was live
  * @param results every live rule, also those that did not match
  */
-public record Decision(Payment payment, Outcome outcome, int score, long revision, List<RuleResult> results) {
+public record Decision(
+        Payment payment, Lateness lateness, Outcome outcome, int score, long revision, List<RuleResult> results) {
 
     public Decision {
         results = List.copyOf(results);
