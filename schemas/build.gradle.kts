@@ -24,6 +24,11 @@ dependencies {
         exclude(group = "org.apache.kafka", module = "kafka-clients")
     }
     api("org.apache.kafka:kafka-clients")
+    constraints {
+        api(libs.guava) {
+            because("the client of the registry asks for a version with GHSA-xxph-c9ww-hj94")
+        }
+    }
 }
 
 // What is in the topics, written as Avro schemas. Java classes are made from them and not committed.
