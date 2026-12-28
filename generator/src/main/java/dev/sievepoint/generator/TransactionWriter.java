@@ -49,11 +49,12 @@ final class TransactionWriter implements AutoCloseable {
         if (arrival.broken()) {
             value = Arrays.copyOf(value, value.length / 2);
         }
-        send(Topics.TRANSACTIONS, payment.customer(), value);
+        // The label first: a label without a payment does no harm, and fraud without a label would count as honest.
         arrival.labelled()
                 .fraud()
                 .map(pattern -> new FraudLabel(payment.id(), pattern.name()))
                 .ifPresent(label -> send(Topics.LABELS, payment.id(), labels.serialize(Topics.LABELS, label)));
+        send(Topics.TRANSACTIONS, payment.customer(), value);
     }
 
     private void send(String topic, String key, byte[] value) {
