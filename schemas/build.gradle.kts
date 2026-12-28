@@ -24,10 +24,11 @@ dependencies {
         exclude(group = "org.apache.kafka", module = "kafka-clients")
     }
     api("org.apache.kafka:kafka-clients")
+    // The Kafka clients and the client of the registry ask for versions with known holes.
     constraints {
-        api(libs.guava) {
-            because("the client of the registry asks for a version with GHSA-xxph-c9ww-hj94")
-        }
+        api(libs.guava)
+        api(libs.lz4)
+        api(libs.snappy)
     }
 }
 
