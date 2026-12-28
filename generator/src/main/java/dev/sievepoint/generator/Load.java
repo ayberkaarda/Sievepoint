@@ -91,7 +91,7 @@ final class Load {
 
             Deserializer<Decision> decisions = Schemas.deserializer(registry);
             boolean all = step(settings.rates().getFirst(), WARM_UP, simulation, writer, consumer, decisions, false);
-            System.out.println("rate,second,sent,p50_ms,p99_ms,max_ms");
+            System.out.println("rate,second,answered,p50_ms,p99_ms,max_ms");
             for (int rate : settings.rates()) {
                 all &= step(rate, settings.duration(), simulation, writer, consumer, decisions, true);
             }

@@ -1,4 +1,4 @@
-rate,second,sent,p50_ms,p99_ms,max_ms
+rate,second,answered,p50_ms,p99_ms,max_ms
 1000,0,997,37.6,68.6,71.6
 1000,1,991,35.8,66.3,70.3
 1000,2,994,32.3,64.5,68.6
