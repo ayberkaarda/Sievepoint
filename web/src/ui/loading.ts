@@ -9,8 +9,13 @@ import { Note } from './note';
   imports: [Button, Note],
   template: `
     @if (trouble(); as failure) {
-      <sp-note kind="bad" [head]="what() + ' could not be loaded'">{{ failure.message }}</sp-note>
-      <button spButton="calm" type="button" (click)="again.emit()">Try again</button>
+      @if (part()) {
+        <sp-note kind="bad" [head]="what() + ' could not be loaded'">{{ failure.message }}</sp-note>
+      } @else {
+        <h1 class="lead">{{ what() }} could not be loaded.</h1>
+        <p class="more" role="alert">{{ failure.message }}</p>
+      }
+      <button spButton="secondary" type="button" (click)="again.emit()">Try again</button>
     } @else {
       <p class="wait" role="status">Loading</p>
     }
@@ -20,5 +25,7 @@ import { Note } from './note';
 export class Loading {
   readonly what = input.required<string>();
   readonly trouble = input<Failure>();
+  /** Whether the page has a headline without it. */
+  readonly part = input(false);
   readonly again = output();
 }

@@ -283,7 +283,11 @@ main:focus,
 
 .loading .note {
   max-width: 560px;
-  margin: 26px 0 18px;
+  margin-top: 26px;
+}
+
+.loading .button {
+  margin-top: 22px;
 }
 
 @keyframes appear {

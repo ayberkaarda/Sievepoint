@@ -117,9 +117,9 @@ export class CasesPage {
   protected async next(): Promise<void> {
     const next = await this.list.nextOpen(this.id());
     if (next === undefined) this.allMarked.set(true);
-    await this.router.navigate(next ? ['/cases', next.transactionId] : ['/cases'], {
-      queryParamsHandling: 'preserve',
-    });
+    // Among the marked ones there is no next one, so the list shows the open ones again.
+    const show = this.list.show() === 'OPEN' ? null : this.show();
+    await this.router.navigate(next ? ['/cases', next.transactionId] : ['/cases'], { queryParams: { show } });
     this.read();
   }
 

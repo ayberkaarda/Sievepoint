@@ -13,7 +13,7 @@
         (cancelled)="cancelled()"
       />
     } @else {
-      <sp-loading what="The rules" [trouble]="rules.trouble()" (again)="rules.refresh()" />
+      <sp-loading what="The rules" [part]="true" [trouble]="rules.trouble()" (again)="rules.refresh()" />
     }
   } @else if (missing()) {
     <h1 class="lead">There is no such replay.</h1>

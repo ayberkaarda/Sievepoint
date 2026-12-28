@@ -1,6 +1,8 @@
-<div class="bar">
+<section class="bar" aria-label="Open cases">
   <span>
-    <strong>{{ title() }}</strong>
+    <strong [attr.role]="listOpen() ? 'heading' : null" [attr.aria-level]="listOpen() ? 1 : null">{{
+      title()
+    }}</strong>
     <sp-freshness [trouble]="list.trouble()" />
   </span>
   @if (selected() !== undefined) {
@@ -8,7 +10,7 @@
       {{ listOpen() ? 'Back to case' : 'All cases' }}
     </button>
   }
-</div>
+</section>
 
 <main id="main" class="page" tabindex="-1" [class.behind]="listOpen()">
   @if (allMarked() && selected() === undefined) {
@@ -49,7 +51,9 @@
       <a spButton="secondary" [routerLink]="['/payments', id()]">Look for the payment</a>
     </p>
   } @else {
-    <h1 class="lead" aria-live="polite">{{ head() }}</h1>
+    @if (head(); as head) {
+      <h1 class="lead" aria-live="polite">{{ head }}</h1>
+    }
     @if (explained.value(); as it) {
       <p class="ids">
         <span>{{ it.decision.transactionId }}</span>, customer <span>{{ it.decision.customerId }}</span><span
@@ -62,15 +66,20 @@
         <sp-case-actions [case]="one" (changed)="changed($event)" (nextCase)="next()" />
         <sp-circumstances [decision]="it.decision" />
       } @else {
-        <sp-loading what="The case" [trouble]="trouble()" (again)="again()" />
+        <sp-loading what="The case" [part]="head() !== undefined" [trouble]="trouble()" (again)="again()" />
       }
     } @else {
-      <sp-loading what="The case" [trouble]="trouble()" (again)="again()" />
+      <sp-loading what="The case" [part]="head() !== undefined" [trouble]="trouble()" (again)="again()" />
     }
   }
 </main>
 
-<section class="panel" aria-label="List of cases" [class.behind]="!listOpen() && selected() !== undefined">
+<section
+  class="panel"
+  aria-label="List of cases"
+  [attr.role]="listOpen() ? 'main' : null"
+  [class.behind]="!listOpen() && selected() !== undefined"
+>
   <div class="panel-head">
     <h2>{{ title() }}</h2>
     <sp-freshness [trouble]="list.trouble()" />

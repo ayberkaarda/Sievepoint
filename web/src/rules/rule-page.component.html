@@ -3,6 +3,8 @@
     <h1 class="lead">There is no such rule.</h1>
     <p class="more">Nobody has made a rule {{ id() }}.</p>
     <p class="next"><a spButton="secondary" routerLink="/rules">Look at all rules</a></p>
+  } @else if (add() === undefined && candidate() && !compared() && !comparison.trouble()) {
+    <sp-loading what="The comparison" />
   } @else if (rule(); as rule) {
     <p class="path"><a routerLink="/rules">All rules</a></p>
     <h1
@@ -29,7 +31,12 @@
           />
         }
       } @else {
-        <sp-loading what="The comparison" [trouble]="comparison.trouble()" (again)="comparison.refresh()" />
+        <sp-loading
+          what="The comparison"
+          [part]="true"
+          [trouble]="comparison.trouble()"
+          (again)="comparison.refresh()"
+        />
       }
     }
   } @else {
