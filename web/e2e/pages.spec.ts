@@ -111,6 +111,9 @@ test('a comparison says what would change and who was right', async ({ page, isM
   await examples.getByRole('link').first().click();
   await expect(page).toHaveURL(/\/payments\/TXN-/);
   await expect(page.getByText(/Spending v2 ran in shadow/)).toBeVisible();
+  await page.getByRole('link', { name: 'Compare v1 and v2' }).click();
+  await expect(page).toHaveURL('/rules/spending?compare=2&beside=1');
+  await expect(page.getByText('outcomes changed, out of')).toBeVisible();
 });
 
 test('the ID of a payment may look like the name of a file', async ({ page, request }) => {
