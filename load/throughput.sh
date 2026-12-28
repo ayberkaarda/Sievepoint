@@ -8,6 +8,6 @@ compose() { docker compose --progress quiet -f docker-compose.yml -f load/compos
 trap 'compose down -v >/dev/null 2>&1' EXIT
 compose up -d --build --wait server engine
 compose build generator
-compose run --rm -T -e RATES="${RATES:-1000,2500,5000,10000}" -e DURATION="${DURATION:-PT20S}" \
+compose run --rm -T -e RATES="${RATES:-1000,2500,5000,10000,15000,20000}" -e DURATION="${DURATION:-PT20S}" \
   -e CUSTOMERS="${CUSTOMERS:-50000}" -e HISTORY="${HISTORY:-PT72H}" generator load >load/throughput.csv
 compose run --rm -T generator audit
