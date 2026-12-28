@@ -1,0 +1,41 @@
+server {
+    listen 8080;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    # The API is on the same origin, so the browser needs no CORS.
+    # The name is resolved for each request, because the service may get a new address when it is recreated.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $api ${API};
+
+    # The key of the API is in this page, so nothing from elsewhere may run in it (docs/adr/0015).
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    location /v1/ {
+        proxy_pass $api;
+        # A change that got no answer may have happened.
+        proxy_next_upstream off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+        proxy_http_version 1.1;
+        client_max_body_size 1m;
+    }
+
+    # File names contain a hash of the content. add_header here would drop the headers above, so expires is used.
+    location /media/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location ~ "-[A-Z0-9]{8}\.(js|css)$" {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}
