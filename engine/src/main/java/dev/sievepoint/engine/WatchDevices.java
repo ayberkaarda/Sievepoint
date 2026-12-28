@@ -36,6 +36,7 @@ final class WatchDevices implements Processor<String, DeviceSighting, String, Al
     static final Duration SWEEP = Duration.ofHours(1);
 
     private final SchemaRegistryClient registry;
+    private final Telemetry telemetry;
     private ProcessorContext<String, Alert> context;
     private DeviceWatch watch;
     private LiveRuleset ruleset;
@@ -43,8 +44,9 @@ final class WatchDevices implements Processor<String, DeviceSighting, String, Al
     /** By the payments and not by the clock, because the engine may be working on last month. */
     private Instant newest = Instant.EPOCH;
 
-    WatchDevices(SchemaRegistryClient registry) {
+    WatchDevices(SchemaRegistryClient registry, Telemetry telemetry) {
         this.registry = registry;
+        this.telemetry = telemetry;
     }
 
     static StoreBuilder<?> store() {
@@ -63,6 +65,10 @@ final class WatchDevices implements Processor<String, DeviceSighting, String, Al
 
     @Override
     public void process(Record<String, DeviceSighting> message) {
+        telemetry.trace("watch device", message.headers(), () -> watch(message));
+    }
+
+    private void watch(Record<String, DeviceSighting> message) {
         DeviceSighting seen = message.value();
         Sighting sighting =
                 new Sighting(seen.getDeviceId(), seen.getOccurredAt(), seen.getTransactionId(), seen.getCustomerId());
@@ -72,6 +78,7 @@ final class WatchDevices implements Processor<String, DeviceSighting, String, Al
             newest = sighting.at();
         }
         for (RuleResult result : watch.see(sighting, live)) {
+            telemetry.alert(result);
             context.forward(message.withKey(sighting.customer())
                     .withValue(new Alert(
                             sighting.payment(),

@@ -19,13 +19,15 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
 
     private final SchemaRegistryClient registry;
     private final Clock clock;
+    private final Telemetry telemetry;
     private ProcessorContext<Object, Object> context;
     private Decider decider;
     private LiveRuleset ruleset;
 
-    Decide(SchemaRegistryClient registry, Clock clock) {
+    Decide(SchemaRegistryClient registry, Clock clock, Telemetry telemetry) {
         this.registry = registry;
         this.clock = clock;
+        this.telemetry = telemetry;
     }
 
     @Override
@@ -37,13 +39,18 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
 
     @Override
     public void process(Record<String, Intake.Arrived> message) {
+        telemetry.trace("decide", message.headers(), () -> decide(message));
+    }
+
+    private void decide(Record<String, Intake.Arrived> message) {
         Payment payment = message.value().payment();
         switch (decider.decide(payment, ruleset.get())) {
             case Verdict.Decided decided -> {
                 Instant received = Instant.ofEpochMilli(message.timestamp());
+                Instant now = clock.instant();
                 context.forward(
                         message.withKey((Object) message.key())
-                                .withValue(Wire.toWire(decided.decision(), received, clock.instant())),
+                                .withValue(Wire.toWire(decided.decision(), received, now)),
                         EngineTopology.DECISIONS);
                 context.forward(
                         message.withKey((Object) payment.device())
@@ -54,17 +61,19 @@ final class Decide implements Processor<String, Intake.Arrived, Object, Object> 
                                         payment.customer(),
                                         decided.decision().revision())),
                         EngineTopology.SIGHTINGS);
+                telemetry.decided(decided.decision(), received, now);
             }
-            case Verdict.Repeated _ -> {
-                // The decision is in the topic already.
-            }
-            case Verdict.Conflicting _ ->
+            // The decision is in the topic already.
+            case Verdict.Repeated _ -> telemetry.repeated();
+            case Verdict.Conflicting _ -> {
+                telemetry.refused(DeadLetters.CONFLICT);
                 DeadLetters.send(
                         context,
                         message.withKey(message.key().getBytes(UTF_8))
                                 .withValue(message.value().bytes()),
                         DeadLetters.CONFLICT,
                         "another payment has this ID and this time");
+            }
         }
     }
 }

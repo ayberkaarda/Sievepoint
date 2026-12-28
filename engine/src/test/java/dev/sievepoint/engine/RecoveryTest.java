@@ -13,6 +13,8 @@ import dev.sievepoint.schemas.Topics;
 import dev.sievepoint.schemas.Transaction;
 import dev.sievepoint.schemas.Wire;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.tracing.propagation.Propagator;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -100,8 +102,13 @@ class RecoveryTest {
         Properties settings = EngineConfiguration.settings(new EngineProperties(
                 Infrastructure.kafka(), Infrastructure.registry(), disk.toString(), 1, 0, 1, Duration.ofMillis(50)));
         settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "recovery");
-        KafkaStreams streams =
-                new KafkaStreams(EngineTopology.create(registry, Clock.systemUTC(), Setup.PARTITIONS), settings);
+        KafkaStreams streams = new KafkaStreams(
+                EngineTopology.create(
+                        registry,
+                        Clock.systemUTC(),
+                        Setup.PARTITIONS,
+                        new Telemetry(new SimpleMeterRegistry(), Propagator.NOOP)),
+                settings);
         streams.start();
         return streams;
     }

@@ -11,6 +11,8 @@ import dev.sievepoint.server.cases.CaseStore.Marking;
 import dev.sievepoint.server.cases.CaseStore.Position;
 import dev.sievepoint.server.cases.CaseStore.State;
 import dev.sievepoint.server.web.ApiException;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -31,9 +33,12 @@ public class CaseService {
     private final CaseStore store;
     private final int fromScore;
 
-    CaseService(CaseStore store, @Value("${sievepoint.cases.from-score}") int fromScore) {
+    CaseService(CaseStore store, @Value("${sievepoint.cases.from-score}") int fromScore, MeterRegistry meters) {
         this.store = store;
         this.fromScore = fromScore;
+        Gauge.builder("sievepoint.cases.open", store, CaseStore::open)
+                .description("Cases that nobody has marked")
+                .register(meters);
     }
 
     /** Opens a case for each payment that was not approved, and for approved ones that are near enough to the limit. */

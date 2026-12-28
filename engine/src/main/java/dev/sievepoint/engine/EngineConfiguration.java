@@ -3,7 +3,9 @@ package dev.sievepoint.engine;
 import dev.sievepoint.schemas.Schemas;
 import dev.sievepoint.schemas.Topics;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.kafka.KafkaStreamsMetrics;
+import io.micrometer.tracing.propagation.Propagator;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Properties;
@@ -38,9 +40,15 @@ class EngineConfiguration {
     }
 
     @Bean(destroyMethod = "")
-    KafkaStreams streams(EngineProperties properties, SchemaRegistryClient registry, Clock clock) {
-        KafkaStreams streams =
-                new KafkaStreams(EngineTopology.create(registry, clock, Setup.PARTITIONS), settings(properties));
+    KafkaStreams streams(
+            EngineProperties properties,
+            SchemaRegistryClient registry,
+            Clock clock,
+            MeterRegistry meters,
+            Propagator propagator) {
+        KafkaStreams streams = new KafkaStreams(
+                EngineTopology.create(registry, clock, Setup.PARTITIONS, new Telemetry(meters, propagator)),
+                settings(properties));
         streams.setUncaughtExceptionHandler(new Restart());
         streams.setStateListener((now, before) -> log.info("The engine went from {} to {}", before, now));
         return streams;
