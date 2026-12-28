@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: sievepoint-engine
+
+sievepoint:
+  kafka: ${SIEVEPOINT_KAFKA:localhost:9092}
+  registry: ${SIEVEPOINT_REGISTRY:http://localhost:8085}
+  # Lost state is read again from Kafka, which takes longer.
+  state-directory: ${SIEVEPOINT_STATE:build/state}
+  threads: ${SIEVEPOINT_THREADS:2}
+  standbys: ${SIEVEPOINT_STANDBYS:0}
+  replication: ${SIEVEPOINT_REPLICATION:1}
+  # Decisions become visible with a commit. Shorter is faster for the customer and more work for Kafka.
+  commit: ${SIEVEPOINT_COMMIT:50ms}
+
+# Only for whoever watches the engine. Payments come through Kafka.
+server:
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,streams
+
+logging:
+  level:
+    org.apache.kafka: warn
+    io.confluent: warn

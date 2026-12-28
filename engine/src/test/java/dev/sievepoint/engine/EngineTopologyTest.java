@@ -1,0 +1,132 @@
+package dev.sievepoint.engine;
+
+import static dev.sievepoint.engine.Transactions.NOON;
+import static dev.sievepoint.engine.Transactions.payment;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.sievepoint.domain.Payment;
+import dev.sievepoint.domain.Ruleset;
+import dev.sievepoint.schemas.Decision;
+import dev.sievepoint.schemas.Outcome;
+import dev.sievepoint.schemas.RuleStatus;
+import dev.sievepoint.schemas.Schemas;
+import dev.sievepoint.schemas.Topics;
+import dev.sievepoint.schemas.Transaction;
+import dev.sievepoint.schemas.Wire;
+import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Properties;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.apache.kafka.streams.StreamsConfig;
+import org.apache.kafka.streams.TestInputTopic;
+import org.apache.kafka.streams.TestOutputTopic;
+import org.apache.kafka.streams.TopologyTestDriver;
+import org.apache.kafka.streams.test.TestRecord;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class EngineTopologyTest {
+
+    private static final Instant DECIDED = NOON.plusSeconds(5);
+
+    private final MockSchemaRegistryClient registry = new MockSchemaRegistryClient();
+    private TopologyTestDriver driver;
+    private TestInputTopic<String, byte[]> transactions;
+    private TestOutputTopic<String, Decision> decisions;
+    private TestOutputTopic<byte[], byte[]> deadLetters;
+
+    @BeforeEach
+    void start() throws Exception {
+        Schemas.register(registry);
+        Properties settings = new Properties();
+        settings.put(StreamsConfig.APPLICATION_ID_CONFIG, "test");
+        settings.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "nowhere:9092");
+        driver = new TopologyTestDriver(
+                EngineTopology.create(registry, Ruleset.initial(), Clock.fixed(DECIDED, ZoneOffset.UTC)), settings);
+        transactions = driver.createInputTopic(Topics.TRANSACTIONS, new StringSerializer(), new ByteArraySerializer());
+        decisions = driver.createOutputTopic(
+                Topics.DECISIONS, new StringDeserializer(), Schemas.<Decision>deserializer(registry));
+        deadLetters =
+                driver.createOutputTopic(Topics.DEAD_LETTERS, new ByteArrayDeserializer(), new ByteArrayDeserializer());
+    }
+
+    @AfterEach
+    void stop() {
+        driver.close();
+    }
+
+    private byte[] bytes(Payment payment) {
+        return Schemas.<Transaction>serializer(registry).serialize(Topics.TRANSACTIONS, Wire.toWire(payment));
+    }
+
+    private void expectDeadLetter(byte[] value, String reason) {
+        TestRecord<byte[], byte[]> letter = deadLetters.readRecord();
+        assertThat(letter.value()).isEqualTo(value);
+        assertThat(new String(letter.headers().lastHeader(Intake.REASON).value(), UTF_8))
+                .isEqualTo(reason);
+        assertThat(new String(letter.headers().lastHeader(Intake.ORIGIN).value(), UTF_8))
+                .isEqualTo("transactions-0@0");
+        assertThat(decisions.isEmpty()).isTrue();
+    }
+
+    @Test
+    void decidesAndSaysWhy() {
+        transactions.pipeInput("CUS-1", bytes(payment("TXN-1", "CUS-1", 1_000_01)), NOON.plusSeconds(2));
+
+        Decision decision = decisions.readValue();
+        assertThat(decision.getTransaction().getId()).isEqualTo("TXN-1");
+        assertThat(decision.getOutcome()).isEqualTo(Outcome.APPROVE);
+        assertThat(decision.getScore()).isEqualTo(15);
+        assertThat(decision.getReceivedAt()).isEqualTo(NOON.plusSeconds(2));
+        assertThat(decision.getDecidedAt()).isEqualTo(DECIDED);
+        assertThat(decision.getResults()).singleElement().satisfies(result -> {
+            assertThat(result.getStatus()).isEqualTo(RuleStatus.MATCHED);
+            assertThat(result.getFacts()).containsEntry("amountCents", "100001");
+        });
+        assertThat(deadLetters.isEmpty()).isTrue();
+    }
+
+    @Test
+    void brokenBytesAreKeptAsTheyAre() {
+        byte[] broken = "not a payment".getBytes(UTF_8);
+        transactions.pipeInput("CUS-1", broken, NOON);
+        expectDeadLetter(broken, "MALFORMED");
+    }
+
+    @Test
+    void valuesThatCannotBeTrueAreInvalid() {
+        Transaction negative = Wire.toWire(payment("TXN-1", "CUS-1", 1));
+        Transaction sent = Transaction.newBuilder(negative).setAmountCents(-1).build();
+        byte[] value = Schemas.<Transaction>serializer(registry).serialize(Topics.TRANSACTIONS, sent);
+        transactions.pipeInput("CUS-1", value, NOON);
+        expectDeadLetter(value, "INVALID");
+    }
+
+    @Test
+    void aPaymentFromTheFutureIsInvalid() {
+        byte[] value = bytes(payment("TXN-1", "CUS-1", 1));
+        transactions.pipeInput("CUS-1", value, NOON.minusSeconds(61));
+        expectDeadLetter(value, "INVALID");
+    }
+
+    @Test
+    void theKeyHasToBeTheCustomer() {
+        byte[] value = bytes(payment("TXN-1", "CUS-1", 1));
+        transactions.pipeInput("CUS-2", value, NOON);
+        expectDeadLetter(value, "WRONG_KEY");
+    }
+
+    @Test
+    void aBrokenRecordDoesNotStopTheNextOne() {
+        transactions.pipeInput("CUS-1", new byte[0], NOON);
+        transactions.pipeInput("CUS-1", bytes(payment("TXN-1", "CUS-1", 1)), NOON);
+        assertThat(decisions.readValue().getTransaction().getId()).isEqualTo("TXN-1");
+    }
+}
