@@ -21,8 +21,8 @@ import org.apache.kafka.common.serialization.Serializer;
 /** How the programs use the schema registry. */
 public final class Schemas {
 
-    private static final Map<String, SpecificRecord> OF_TOPICS =
-            Map.of(Topics.TRANSACTIONS, new Transaction(), Topics.DECISIONS, new Decision());
+    private static final Map<String, SpecificRecord> OF_TOPICS = Map.of(
+            Topics.TRANSACTIONS, new Transaction(), Topics.DECISIONS, new Decision(), Topics.RULESETS, new LiveRules());
 
     static {
         trustOwnClasses();
